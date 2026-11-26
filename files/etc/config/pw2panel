@@ -1,0 +1,8 @@
+config pw2panel 'main'
+	option enabled '1'
+	option domain 'op.passwall'
+	option access_mode 'alias'
+	option alias_ip '10.254.254.254'
+	option port '8088'
+	option password_hash ''
+	option session_ttl '86400'

@@ -1,0 +1,17 @@
+{
+	"luci-app-pw2panel": {
+		"description": "Grant UCI and ubus access for PassWall2 Shortcut Panel",
+		"read": {
+			"ubus": {
+				"pw2panel": [ "status" ]
+			},
+			"uci": [ "pw2panel" ]
+		},
+		"write": {
+			"ubus": {
+				"pw2panel": [ "service", "set_password", "apply" ]
+			},
+			"uci": [ "pw2panel" ]
+		}
+	}
+}

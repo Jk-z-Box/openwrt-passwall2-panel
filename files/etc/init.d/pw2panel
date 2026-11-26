@@ -1,0 +1,54 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt procd init script for PassWall2 Shortcut Panel
+
+START=99
+STOP=10
+USE_PROCD=1
+
+PROG="/usr/sbin/uhttpd"
+COMMON_LIB="/usr/lib/pw2panel/common.sh"
+
+start_service() {
+	[ -f "$COMMON_LIB" ] || return 0
+	. "$COMMON_LIB"
+
+	local enabled port
+	enabled="$(pw2_get_enabled)"
+	port="$(pw2_get_port)"
+	pw2_valid_port "$port" || port="8088"
+
+	pw2_sync_dns
+
+	if [ "$enabled" != "1" ]; then
+		pw2_clean_firewall
+		return 0
+	fi
+
+	pw2_apply_firewall
+
+	procd_open_instance
+	procd_set_param command "$PROG" -f -h /www/pw2panel -r "PassWall2 Panel" -x /cgi-bin -t 60 -T 30 -k 20 -A 1 -n 8 -N 50 -p "0.0.0.0:${port}"
+	if [ -e /proc/net/if_inet6 ]; then
+		procd_append_param command -p "[::]:${port}"
+	fi
+	procd_append_param command -I index.html
+	procd_set_param respawn
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+stop_service() {
+	[ -f "$COMMON_LIB" ] || return 0
+	. "$COMMON_LIB"
+	pw2_clean_firewall
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "pw2panel"
+}

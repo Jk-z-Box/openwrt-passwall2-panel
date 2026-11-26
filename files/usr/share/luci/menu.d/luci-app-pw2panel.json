@@ -1,0 +1,14 @@
+{
+	"admin/services/pw2panel": {
+		"title": "PassWall2 快捷面板",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "pw2panel/index"
+		},
+		"depends": {
+			"acl": [ "luci-app-pw2panel" ],
+			"uci": { "pw2panel": true }
+		}
+	}
+}

@@ -1,0 +1,366 @@
+#!/bin/sh
+# CLI shortcut management menu & subcommands for openwrt-passwall2-panel
+# POSIX sh / BusyBox ash compatible
+
+COMMON_LIB="${PW2_COMMON_SH:-/usr/lib/pw2panel/common.sh}"
+INSTALL_URL="https://raw.githubusercontent.com/Jk-z-Box/openwrt-passwall2-panel/main/install.sh"
+
+if [ -f "$COMMON_LIB" ]; then
+	. "$COMMON_LIB"
+else
+	PW2_VERSION="1.0.0"
+fi
+
+C_RESET=""
+C_GREEN=""
+C_RED=""
+C_YELLOW=""
+C_CYAN=""
+C_BOLD=""
+if [ -t 1 ]; then
+	C_RESET="\033[0m"
+	C_GREEN="\033[32m"
+	C_RED="\033[31m"
+	C_YELLOW="\033[33m"
+	C_CYAN="\033[36m"
+	C_BOLD="\033[1m"
+fi
+
+msg_ok() { printf "${C_GREEN}%s${C_RESET}\n" "$1"; }
+msg_err() { printf "${C_RED}%s${C_RESET}\n" "$1" >&2; }
+msg_warn() { printf "${C_YELLOW}%s${C_RESET}\n" "$1"; }
+msg_info() { printf "${C_CYAN}%s${C_RESET}\n" "$1"; }
+
+require_root() {
+	if [ "$(id -u)" -ne 0 ]; then
+		msg_err "请使用 root 权限运行此命令。"
+		exit 1
+	fi
+}
+
+read_secret() {
+	local prompt="$1"
+	local val=""
+	printf '%s' "$prompt"
+	if command -v stty >/dev/null 2>&1 && [ -t 0 ]; then
+		stty -echo 2>/dev/null || true
+		IFS= read -r val
+		stty echo 2>/dev/null || true
+		printf '\n'
+	else
+		IFS= read -r val
+	fi
+	printf '%s' "$val"
+}
+
+cmd_help() {
+	cat <<'EOF'
+PassWall2 快捷面板命令行工具 (pw2)
+
+用法:
+  pw2                 打开交互式管理菜单
+  pw2 status          查看运行状态与访问信息
+  pw2 start           启动快捷面板
+  pw2 stop            停止快捷面板
+  pw2 restart         重启快捷面板
+  pw2 passwd          修改面板管理密码
+  pw2 domain [域名]   修改快捷访问域名
+  pw2 mode            切换访问模式 / 修改端口与虚拟 IP
+  pw2 info            显示环境与配置诊断信息
+  pw2 update          在线检查并更新到最新版本
+  pw2 uninstall       彻底卸载快捷面板
+  pw2 help            显示本帮助信息
+EOF
+}
+
+cmd_status() {
+	local running_txt pw2_txt mode_txt
+	if pw2_is_running; then
+		running_txt="${C_GREEN}运行中${C_RESET}"
+	else
+		running_txt="${C_RED}已停止${C_RESET}"
+	fi
+	if pw2_passwall2_running; then
+		pw2_txt="${C_GREEN}运行中${C_RESET}"
+	else
+		pw2_txt="${C_YELLOW}未运行${C_RESET}"
+	fi
+	if [ "$(pw2_get_access_mode)" = "alias" ]; then
+		mode_txt="免端口模式 (别名 IP: $(pw2_get_alias_ip) -> 端口 $(pw2_get_port))"
+	else
+		mode_txt="独立端口模式 (端口: $(pw2_get_port))"
+	fi
+
+	printf "${C_BOLD}==========================================${C_RESET}\n"
+	printf "  PassWall2 快捷面板 v%s\n" "$PW2_VERSION"
+	printf "${C_BOLD}==========================================${C_RESET}\n"
+	printf "  面板状态   : %b\n" "$running_txt"
+	printf "  开机启用   : %s\n" "$( [ "$(pw2_get_enabled)" = "1" ] && echo "已启用" || echo "已禁用" )"
+	printf "  PassWall2  : %b\n" "$pw2_txt"
+	printf "  快捷地址   : ${C_CYAN}%s${C_RESET}\n" "$(pw2_get_access_url)"
+	printf "  备用地址   : %s\n" "$(pw2_get_backup_url)"
+	printf "  访问模式   : %s\n" "$mode_txt"
+	printf "  快捷域名   : %s\n" "$(pw2_get_domain)"
+	printf "${C_BOLD}==========================================${C_RESET}\n"
+}
+
+cmd_service() {
+	require_root
+	local op="$1"
+	if [ "$op" = "start" ] || [ "$op" = "restart" ]; then
+		uci set pw2panel.main.enabled='1'
+		uci commit pw2panel
+		/etc/init.d/pw2panel enable >/dev/null 2>&1 || true
+	fi
+	/etc/init.d/pw2panel "$op"
+	sleep 1
+	if [ "$op" = "stop" ]; then
+		msg_ok "PassWall2 快捷面板已停止。"
+	else
+		if pw2_is_running; then
+			msg_ok "PassWall2 快捷面板已${op}成功！访问地址: $(pw2_get_access_url)"
+		else
+			msg_err "操作已执行，但未检测到面板进程，请检查 pw2 info 诊断信息。"
+		fi
+	fi
+}
+
+cmd_passwd() {
+	require_root
+	local p1 p2
+	p1="$(read_secret "请输入新的管理密码 (至少 4 位): ")"
+	if [ "${#p1}" -lt 4 ]; then
+		msg_err "密码长度不能少于 4 位。"
+		return 1
+	fi
+	p2="$(read_secret "请再次输入以确认密码: ")"
+	if [ "$p1" != "$p2" ]; then
+		msg_err "两次输入的密码不一致。"
+		return 1
+	fi
+	if pw2_set_password "$p1"; then
+		msg_ok "管理密码修改成功！所有旧会话已失效。"
+	else
+		msg_err "密码修改失败。"
+		return 1
+	fi
+}
+
+cmd_domain() {
+	require_root
+	local new_domain="$1"
+	local cur_domain
+	cur_domain="$(pw2_get_domain)"
+	if [ -z "$new_domain" ]; then
+		printf "当前快捷域名: %s\n" "$cur_domain"
+		printf "请输入新的快捷域名 (回车取消): "
+		IFS= read -r new_domain
+	fi
+	[ -n "$new_domain" ] || return 0
+	if ! pw2_valid_domain "$new_domain"; then
+		msg_err "域名格式无效: $new_domain (仅允许字母、数字、连字符和点)"
+		return 1
+	fi
+	uci set "pw2panel.main.domain=$new_domain"
+	uci commit pw2panel
+	pw2_sync_dns
+	msg_ok "快捷域名已更新为: $new_domain"
+	msg_info "当前访问地址: $(pw2_get_access_url)"
+}
+
+cmd_mode() {
+	require_root
+	local cur_mode cur_port cur_alias choice new_port new_alias
+	cur_mode="$(pw2_get_access_mode)"
+	cur_port="$(pw2_get_port)"
+	cur_alias="$(pw2_get_alias_ip)"
+
+	printf "\n当前访问模式: %s\n" "$cur_mode"
+	printf "当前监听端口: %s\n" "$cur_port"
+	printf "当前虚拟别名 IP: %s\n\n" "$cur_alias"
+	printf "请选择访问模式:\n"
+	printf "  1) 免端口访问 (http://域名，通过虚拟别名 IP 转发 80 端口)\n"
+	printf "  2) 独立端口访问 (http://域名:端口)\n"
+	printf "  0) 取消\n"
+	printf "请输入选项 [1/2/0]: "
+	IFS= read -r choice
+
+	case "$choice" in
+		1)
+			uci set pw2panel.main.access_mode='alias'
+			printf "请输入虚拟别名 IP [默认 %s]: " "$cur_alias"
+			IFS= read -r new_alias
+			new_alias="${new_alias:-$cur_alias}"
+			if ! pw2_valid_ipv4 "$new_alias"; then
+				msg_err "无效的 IPv4 地址: $new_alias"
+				return 1
+			fi
+			uci set "pw2panel.main.alias_ip=$new_alias"
+			;;
+		2)
+			uci set pw2panel.main.access_mode='port'
+			;;
+		*)
+			return 0
+			;;
+	esac
+
+	printf "请输入面板实际监听端口 [默认 %s]: " "$cur_port"
+	IFS= read -r new_port
+	new_port="${new_port:-$cur_port}"
+	if ! pw2_valid_port "$new_port"; then
+		msg_err "无效的端口号: $new_port"
+		return 1
+	fi
+	uci set "pw2panel.main.port=$new_port"
+	uci commit pw2panel
+
+	/etc/init.d/pw2panel restart >/dev/null 2>&1 || true
+	msg_ok "访问配置已更新！当前访问地址: $(pw2_get_access_url)"
+}
+
+cmd_info() {
+	printf "=== 系统与配置诊断 ===\n"
+	printf "版本: %s\n" "$PW2_VERSION"
+	printf "LAN 设备: %s\n" "$(pw2_get_lan_dev)"
+	printf "LAN IP: %s\n" "$(pw2_get_lan_ip)"
+	printf "uhttpd 进程:\n"
+	ps w 2>/dev/null | grep -v grep | grep "/www/pw2panel" || echo "  (无)"
+	printf "\nUCI pw2panel 配置:\n"
+	uci show pw2panel 2>/dev/null | grep -v "password_hash" || echo "  (无法读取)"
+	printf "\nUCI dhcp.pw2panel 解析:\n"
+	uci show dhcp.pw2panel 2>/dev/null || echo "  (未配置)"
+	printf "\n防火墙规则:\n"
+	if command -v nft >/dev/null 2>&1; then
+		nft list table inet pw2panel 2>/dev/null || echo "  (未创建 nft pw2panel 表)"
+	elif command -v iptables >/dev/null 2>&1; then
+		iptables -t nat -L PW2PANEL -n 2>/dev/null || echo "  (未创建 iptables PW2PANEL 链)"
+	fi
+}
+
+download_to() {
+	local url="$1"
+	local dest="$2"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL "$url" -o "$dest"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -qO "$dest" "$url"
+	elif command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -qO "$dest" "$url"
+	else
+		return 1
+	fi
+}
+
+cmd_update() {
+	require_root
+	local tmp="/tmp/pw2panel_update.sh"
+	msg_info "正在从 GitHub 获取最新安装脚本..."
+	if ! download_to "$INSTALL_URL" "$tmp"; then
+		msg_err "下载失败，请检查路由器网络连接。"
+		return 1
+	fi
+	sh "$tmp" --update
+	rm -f "$tmp"
+}
+
+cmd_uninstall() {
+	require_root
+	printf "确定要彻底卸载 PassWall2 快捷面板吗？[y/N]: "
+	local ans
+	IFS= read -r ans
+	case "$ans" in
+		y|Y|yes|YES)
+			;;
+		*)
+			msg_info "已取消卸载。"
+			return 0
+			;;
+	esac
+
+	/etc/init.d/pw2panel stop >/dev/null 2>&1 || true
+	/etc/init.d/pw2panel disable >/dev/null 2>&1 || true
+	pw2_clean_firewall
+	pw2_clean_dns
+	pw2_remove_firewall_include
+
+	rm -rf /www/pw2panel /usr/lib/pw2panel /tmp/pw2panel_sessions /tmp/pw2panel_ratelimit /tmp/pw2panel_sub.log
+	rm -f /etc/init.d/pw2panel /etc/config/pw2panel /usr/bin/pw2
+	rm -f /usr/share/luci/menu.d/luci-app-pw2panel.json /usr/share/rpcd/acl.d/luci-app-pw2panel.json /usr/libexec/rpcd/pw2panel
+	rm -rf /www/luci-static/resources/view/pw2panel
+	rm -f /usr/lib/lua/luci/controller/pw2panel.lua /usr/lib/lua/luci/model/cbi/pw2panel.lua
+	rm -rf /usr/lib/lua/luci/view/pw2panel
+	rm -rf /tmp/luci-*
+	[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd restart >/dev/null 2>&1 || true
+
+	msg_ok "PassWall2 快捷面板已彻底卸载。"
+}
+
+menu_loop() {
+	while true; do
+		printf '\n'
+		cmd_status
+		printf "  1. 启动 / 重启快捷面板\n"
+		printf "  2. 停止快捷面板\n"
+		printf "  3. 修改面板管理密码\n"
+		printf "  4. 修改快捷访问域名\n"
+		printf "  5. 修改访问模式 / 端口 / 别名 IP\n"
+		printf "  6. 查看配置与环境诊断\n"
+		printf "  7. 检查更新 (GitHub 最新版)\n"
+		printf "  8. 彻底卸载快捷面板\n"
+		printf "  0. 退出菜单\n\n"
+		printf "请选择操作 [0-8]: "
+		local choice
+		IFS= read -r choice
+		case "$choice" in
+			1) cmd_service restart ;;
+			2) cmd_service stop ;;
+			3) cmd_passwd ;;
+			4) cmd_domain ;;
+			5) cmd_mode ;;
+			6) cmd_info ;;
+			7) cmd_update ;;
+			8) cmd_uninstall; exit 0 ;;
+			0|q|Q) exit 0 ;;
+			*) msg_warn "无效选项，请重新输入。" ;;
+		esac
+	done
+}
+
+case "${1:-}" in
+	"")
+		menu_loop
+		;;
+	status)
+		cmd_status
+		;;
+	start|stop|restart)
+		cmd_service "$1"
+		;;
+	passwd|password)
+		cmd_passwd
+		;;
+	domain)
+		cmd_domain "${2:-}"
+		;;
+	mode|port)
+		cmd_mode
+		;;
+	info|diag)
+		cmd_info
+		;;
+	update)
+		cmd_update
+		;;
+	uninstall)
+		cmd_uninstall
+		;;
+	help|-h|--help)
+		cmd_help
+		;;
+	*)
+		msg_err "未知指令: $1"
+		cmd_help
+		exit 1
+		;;
+esac

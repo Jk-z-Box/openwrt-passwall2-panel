@@ -1,0 +1,68 @@
+<fieldset class="cbi-section" id="pw2-legacy-status">
+	<legend><%:运行状态与快捷控制%></legend>
+	<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:8px 0;">
+		<div>
+			<div style="margin-bottom:6px;">
+				<strong><%:面板状态：%></strong><span id="pw2-st-panel">检测中...</span>
+				<strong style="margin-left:16px;"><%:PassWall 2：%></strong><span id="pw2-st-pw2">-</span>
+			</div>
+			<div>
+				<strong><%:快捷访问地址：%></strong><a id="pw2-st-url" href="#" target="_blank">-</a>
+				<span id="pw2-st-backup" style="margin-left:12px;color:#666;"></span>
+			</div>
+		</div>
+		<div style="display:flex;gap:8px;">
+			<input type="button" class="cbi-button cbi-button-apply" value="<%:启动%>" onclick="pw2Svc('start')" />
+			<input type="button" class="cbi-button cbi-button-action" value="<%:重启%>" onclick="pw2Svc('restart')" />
+			<input type="button" class="cbi-button cbi-button-reset" value="<%:停止%>" onclick="pw2Svc('stop')" />
+		</div>
+	</div>
+	<hr style="margin:12px 0;" />
+	<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+		<strong><%:修改管理密码：%></strong>
+		<input type="password" id="pw2-new-pw" class="cbi-input-text" placeholder="<%:新密码(至少4位)%>" />
+		<input type="password" id="pw2-cfm-pw" class="cbi-input-text" placeholder="<%:确认新密码%>" />
+		<input type="button" class="cbi-button cbi-button-save" value="<%:保存新密码%>" onclick="pw2SetPw()" />
+		<span id="pw2-pw-msg" style="margin-left:8px;"></span>
+	</div>
+</fieldset>
+<script type="text/javascript">//<![CDATA[
+function pw2Refresh() {
+	XHR.get('<%=url("admin/services/pw2panel/status")%>', null, function(x, st) {
+		if (!st) return;
+		var p = document.getElementById('pw2-st-panel');
+		p.innerHTML = st.running ? '<span style="color:#10b981;font-weight:bold;">● 运行中</span>' : '<span style="color:#ef4444;font-weight:bold;">● 已停止</span>';
+		var w = document.getElementById('pw2-st-pw2');
+		w.innerHTML = st.passwall2_running ? '<span style="color:#10b981;font-weight:bold;">运行中</span>' : '<span style="color:#888;">未运行</span>';
+		var u = document.getElementById('pw2-st-url');
+		u.href = st.url || '#';
+		u.textContent = st.url || '-';
+		document.getElementById('pw2-st-backup').textContent = st.backup_url ? ('备用地址：' + st.backup_url) : '';
+	});
+}
+function pw2Svc(op) {
+	XHR.post('<%=url("admin/services/pw2panel/service")%>', { op: op }, function() { setTimeout(pw2Refresh, 500); });
+}
+function pw2SetPw() {
+	var p1 = document.getElementById('pw2-new-pw').value || '';
+	var p2 = document.getElementById('pw2-cfm-pw').value || '';
+	var msg = document.getElementById('pw2-pw-msg');
+	if (p1.length < 4) { msg.textContent = '密码至少4位'; msg.style.color = '#ef4444'; return; }
+	if (p1 !== p2) { msg.textContent = '两次密码不一致'; msg.style.color = '#ef4444'; return; }
+	XHR.post('<%=url("admin/services/pw2panel/set_password")%>', { password: p1 }, function(x, res) {
+		if (res && res.ok) {
+			document.getElementById('pw2-new-pw').value = '';
+			document.getElementById('pw2-cfm-pw').value = '';
+			msg.textContent = '密码已更新'; msg.style.color = '#10b981';
+		} else {
+			msg.textContent = '修改失败'; msg.style.color = '#ef4444';
+		}
+	});
+}
+pw2Refresh();
+XHR.poll(5, '<%=url("admin/services/pw2panel/status")%>', null, function(x, st) {
+	if (!st) return;
+	document.getElementById('pw2-st-panel').innerHTML = st.running ? '<span style="color:#10b981;font-weight:bold;">● 运行中</span>' : '<span style="color:#ef4444;font-weight:bold;">● 已停止</span>';
+	document.getElementById('pw2-st-pw2').innerHTML = st.passwall2_running ? '<span style="color:#10b981;font-weight:bold;">运行中</span>' : '<span style="color:#888;">未运行</span>';
+});
+//]]></script>

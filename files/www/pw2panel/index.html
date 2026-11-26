@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PassWall 2 快捷管理面板</title>
+<style>
+:root {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: rgba(37, 99, 235, 0.1);
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.12);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.12);
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.12);
+  --radius: 14px;
+  --shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+}
+[data-theme="dark"] {
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-2: #1e293b;
+  --border: #263244;
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --primary: #3b82f6;
+  --primary-hover: #60a5fa;
+  --primary-soft: rgba(59, 130, 246, 0.15);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.15);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.15);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0;
+  background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px; line-height: 1.5;
+}
+button, input, select { font-family: inherit; font-size: inherit; }
+.hidden { display: none !important; }
+
+/* Login Screen */
+.login-wrap {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.login-card {
+  width: 100%; max-width: 390px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 18px;
+  padding: 28px 24px; box-shadow: var(--shadow);
+}
+.brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.brand-icon {
+  width: 42px; height: 42px; border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb, #06b6d4);
+  color: #fff; font-weight: 700; font-size: 16px;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-title { font-size: 18px; font-weight: 700; margin: 0; }
+.brand-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+/* App Shell */
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+.topbar-inner {
+  max-width: 980px; margin: 0 auto; padding: 12px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topbar-left .brand-icon { width: 34px; height: 34px; font-size: 13px; border-radius: 10px; }
+.topbar-title { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+.container { max-width: 980px; margin: 0 auto; padding: 16px; }
+
+/* Tabs */
+.tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 5px; margin-bottom: 16px;
+}
+.tab-btn {
+  border: 0; background: transparent; color: var(--text-muted);
+  padding: 10px 14px; border-radius: 10px; font-weight: 600; cursor: pointer;
+  transition: all 0.15s ease;
+}
+.tab-btn.active { background: var(--primary); color: #fff; }
+
+/* Cards & Forms */
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 18px; margin-bottom: 16px;
+  box-shadow: var(--shadow);
+}
+.card-title {
+  font-size: 15px; font-weight: 700; margin: 0 0 14px 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.status-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+}
+.status-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+}
+.badge-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.badge-ok { background: var(--success-soft); color: var(--success); }
+.badge-warn { background: var(--warning-soft); color: var(--warning); }
+.badge-err { background: var(--danger-soft); color: var(--danger); }
+.badge-muted { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+.badge-primary { background: var(--primary-soft); color: var(--primary); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  padding: 8px 14px; border-radius: 10px; font-weight: 600; cursor: pointer;
+  transition: all 0.15s ease; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.btn-danger { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
+.btn-danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
+.btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+.btn-block { width: 100%; }
+
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 680px) { .form-grid { grid-template-columns: 1fr; } }
+.form-item { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.form-item:last-child { margin-bottom: 0; }
+.form-label { font-size: 13px; font-weight: 600; color: var(--text); }
+.form-hint { font-size: 12px; color: var(--text-muted); }
+.input, .select {
+  width: 100%; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  outline: none;
+}
+.input:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+
+/* Toggle Switch */
+.switch-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 14px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.switch-info { display: flex; flex-direction: column; gap: 2px; padding-right: 12px; }
+.switch { position: relative; display: inline-block; width: 46px; height: 26px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.slider {
+  position: absolute; cursor: pointer; inset: 0;
+  background: #94a3b8; border-radius: 999px; transition: 0.2s;
+}
+.slider:before {
+  position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px;
+  background: #fff; border-radius: 50%; transition: 0.2s;
+}
+.switch input:checked + .slider { background: var(--primary); }
+.switch input:checked + .slider:before { transform: translateX(20px); }
+
+details.collapsible {
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-2); padding: 10px 14px; margin-top: 12px;
+}
+details.collapsible summary {
+  cursor: pointer; font-weight: 600; color: var(--text); list-style: none;
+  display: flex; align-items: center; justify-content: space-between;
+}
+details.collapsible[open] summary { margin-bottom: 14px; }
+
+/* Nodes Toolbar & List */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; min-width: 220px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.pill {
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted);
+  padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.pill.active { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
+
+.node-list { display: flex; flex-direction: column; gap: 10px; }
+.node-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 13px 14px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--surface-2);
+  transition: border-color 0.15s;
+}
+.node-card.is-active { border-color: var(--primary); background: var(--primary-soft); }
+.node-info { min-width: 0; flex: 1; }
+.node-title { font-weight: 700; font-size: 14px; word-break: break-word; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.node-meta { font-size: 12px; color: var(--text-muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.node-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .node-card { flex-direction: column; align-items: stretch; }
+  .node-actions { justify-content: flex-end; }
+}
+
+.log-box {
+  background: #0f172a; color: #e2e8f0; border-radius: 10px;
+  padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px; max-height: 180px; overflow-y: auto; white-space: pre-wrap; margin-top: 10px;
+}
+
+/* Modal & Toast */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+  display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+}
+.modal-card {
+  width: 100%; max-width: 400px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: var(--shadow);
+}
+.toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; z-index: 60; box-shadow: var(--shadow);
+  max-width: 90vw; text-align: center;
+}
+.toast.ok { background: #059669; }
+.toast.err { background: #dc2626; }
+</style>
+</head>
+<body>
+
+<div id="login-view" class="login-wrap hidden">
+  <div class="login-card">
+    <div class="brand-row">
+      <div class="brand-icon">PW2</div>
+      <div>
+        <h1 class="brand-title">PassWall 2 快捷面板</h1>
+        <div class="brand-sub" id="login-domain-hint">免登录 OpenWrt 快捷管理</div>
+      </div>
+    </div>
+    <form id="login-form">
+      <div class="form-item">
+        <label class="form-label" for="login-password">管理密码</label>
+        <input id="login-password" class="input" type="password" placeholder="请输入面板管理密码" autocomplete="current-password" required>
+      </div>
+      <div id="login-err" class="form-hint hidden" style="color: var(--danger); margin-bottom: 12px;"></div>
+      <button type="submit" class="btn btn-primary btn-block" id="login-submit">登录面板</button>
+    </form>
+  </div>
+</div>
+
+<div id="app-view" class="hidden">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <div class="brand-icon">PW2</div>
+        <div class="topbar-title">PassWall 2 快捷管理</div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-sm" id="theme-btn" type="button" title="切换主题">主题</button>
+        <button class="btn btn-sm" id="passwd-btn" type="button">改密码</button>
+        <button class="btn btn-sm btn-danger" id="logout-btn" type="button">退出</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="basic" type="button">基本设置</button>
+      <button class="tab-btn" data-tab="nodes" type="button">节点列表</button>
+    </div>
+
+    <!-- Tab 1: Basic Settings -->
+    <section id="tab-basic">
+      <div class="card">
+        <div class="status-banner">
+          <div class="status-main">
+            <div class="status-row">
+              <span id="status-badge" class="badge badge-muted"><span class="badge-dot"></span>检测中</span>
+              <span id="status-node-badge" class="badge badge-primary">当前节点: -</span>
+            </div>
+            <div class="form-hint" id="status-sub-hint">正在读取 PassWall 2 状态...</div>
+          </div>
+          <div class="status-row">
+            <button class="btn btn-sm" type="button" id="svc-start">启动</button>
+            <button class="btn btn-sm" type="button" id="svc-restart">重启</button>
+            <button class="btn btn-sm btn-danger" type="button" id="svc-stop">停止</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>基本设置</span>
+          <button class="btn btn-sm" type="button" id="basic-refresh">刷新</button>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <span class="form-label">总开关 (PassWall 2)</span>
+            <span class="form-hint">开启或关闭 PassWall 2 全局代理服务</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg-enabled">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="form-item">
+          <label class="form-label" for="cfg-node">主节点</label>
+          <select id="cfg-node" class="select"></select>
+        </div>
+
+        <div class="form-item hidden" id="cfg-shunt-wrap">
+          <label class="form-label" for="cfg-shunt-default">分流默认节点</label>
+          <select id="cfg-shunt-default" class="select"></select>
+          <span class="form-hint">当前主节点为分流节点 (_shunt)，未命中规则的流量将走此默认节点</span>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <span class="form-label">本机代理</span>
+            <span class="form-hint">路由器本机流量透明代理</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg-localhost">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <span class="form-label">客户端代理</span>
+            <span class="form-hint">局域网内设备透明代理</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg-client">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <span class="form-label">Socks 开关</span>
+            <span class="form-hint">启用 PassWall 2 Socks 节点监听</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg-socks">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <details class="collapsible">
+          <summary>DNS 与日志基础选项 <span>▾</span></summary>
+          <div class="form-grid">
+            <div class="form-item">
+              <label class="form-label" for="cfg-direct-dns">直连 DNS 协议</label>
+              <select id="cfg-direct-dns" class="select">
+                <option value="auto">auto</option>
+                <option value="dnsmasq">dnsmasq</option>
+                <option value="udp">udp</option>
+                <option value="tcp">tcp</option>
+                <option value="doh">doh</option>
+              </select>
+            </div>
+            <div class="form-item">
+              <label class="form-label" for="cfg-remote-dns-proto">远程 DNS 协议</label>
+              <select id="cfg-remote-dns-proto" class="select">
+                <option value="tcp">tcp</option>
+                <option value="doh">doh</option>
+                <option value="udp">udp</option>
+                <option value="xray_dns">xray_dns</option>
+              </select>
+            </div>
+            <div class="form-item">
+              <label class="form-label" for="cfg-remote-dns">远程 DNS 地址</label>
+              <input id="cfg-remote-dns" class="input" type="text" placeholder="1.1.1.1">
+            </div>
+            <div class="form-item">
+              <label class="form-label" for="cfg-loglevel">日志等级</label>
+              <select id="cfg-loglevel" class="select">
+                <option value="error">error</option>
+                <option value="warning">warning</option>
+                <option value="info">info</option>
+                <option value="debug">debug</option>
+                <option value="none">none</option>
+              </select>
+            </div>
+          </div>
+        </details>
+
+        <div style="margin-top: 16px;">
+          <button class="btn btn-primary btn-block" type="button" id="basic-save">保存并应用</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Node List -->
+    <section id="tab-nodes" class="hidden">
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input id="node-search" class="input" type="search" placeholder="搜索节点名称 / 地址 / 协议..." style="flex: 1; min-width: 170px;">
+            <button class="btn btn-sm" type="button" id="node-sort-btn">延迟排序: 关</button>
+          </div>
+          <div class="toolbar-group" style="flex: 0 0 auto;">
+            <button class="btn btn-sm" type="button" id="tcping-all-btn">全部测速</button>
+            <select id="sub-select" class="select hidden" style="width: auto; padding: 6px 10px;"></select>
+            <button class="btn btn-sm btn-primary" type="button" id="sub-update-btn">更新订阅</button>
+          </div>
+        </div>
+
+        <div id="sub-log-wrap" class="hidden">
+          <div class="form-hint" id="sub-status-text">订阅更新中...</div>
+          <div class="log-box" id="sub-log-box"></div>
+        </div>
+
+        <div class="pills" id="group-pills"></div>
+
+        <div class="node-list" id="node-list"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Change Password Modal -->
+<div id="pw-modal" class="modal-backdrop hidden">
+  <div class="modal-card">
+    <div class="card-title">
+      <span>修改管理密码</span>
+      <button class="btn btn-sm" type="button" id="pw-close">关闭</button>
+    </div>
+    <form id="pw-form">
+      <div class="form-item">
+        <label class="form-label" for="pw-old">当前密码</label>
+        <input id="pw-old" class="input" type="password" required>
+      </div>
+      <div class="form-item">
+        <label class="form-label" for="pw-new">新密码 (至少 4 位)</label>
+        <input id="pw-new" class="input" type="password" minlength="4" required>
+      </div>
+      <div class="form-item">
+        <label class="form-label" for="pw-confirm">确认新密码</label>
+        <input id="pw-confirm" class="input" type="password" minlength="4" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">确认修改</button>
+    </form>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+(function () {
+  var API = '/cgi-bin/api';
+  var state = {
+    nodes: [],
+    groups: [],
+    subscribes: [],
+    activeNode: '',
+    activeIsShunt: false,
+    activeShuntDefault: '',
+    selectedGroup: '全部',
+    searchQuery: '',
+    sortByLatency: false,
+    latencies: {},
+    testingAll: false,
+    subPollTimer: null,
+    statusTimer: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  function showToast(msg, type) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.className = 'toast ' + (type || '');
+    el.classList.remove('hidden');
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.add('hidden'); }, 2600);
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('pw2_theme', theme);
+    $('theme-btn').textContent = theme === 'dark' ? '浅色' : '深色';
+  }
+  applyTheme(localStorage.getItem('pw2_theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+
+  $('theme-btn').addEventListener('click', function () {
+    var cur = document.documentElement.getAttribute('data-theme');
+    applyTheme(cur === 'dark' ? 'light' : 'dark');
+  });
+
+  async function apiCall(action, method, body) {
+    var opts = { method: method || 'GET', credentials: 'same-origin', headers: {} };
+    if (body) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    var res = await fetch(API + '?action=' + encodeURIComponent(action), opts);
+    var data = await res.json();
+    if (res.status === 401 || data.code === 'UNAUTHORIZED') {
+      showLogin();
+      throw new Error('UNAUTHORIZED');
+    }
+    return data;
+  }
+
+  function showLogin() {
+    clearInterval(state.statusTimer);
+    $('app-view').classList.add('hidden');
+    $('login-view').classList.remove('hidden');
+    setTimeout(function () { $('login-password').focus(); }, 50);
+  }
+
+  function showApp() {
+    $('login-view').classList.add('hidden');
+    $('app-view').classList.remove('hidden');
+    loadStatus();
+    loadBasic();
+    loadNodes();
+    clearInterval(state.statusTimer);
+    state.statusTimer = setInterval(loadStatus, 6000);
+  }
+
+  async function initAuth() {
+    try {
+      var res = await fetch(API + '?action=auth_status', { credentials: 'same-origin' });
+      var data = await res.json();
+      if (data.domain) {
+        $('login-domain-hint').textContent = '快捷域名: ' + data.domain;
+      }
+      if (data.authenticated) {
+        showApp();
+      } else {
+        showLogin();
+        if (!data.password_configured) {
+          $('login-err').textContent = '尚未设置管理密码，请先在路由器终端执行 pw2 passwd 设置';
+          $('login-err').classList.remove('hidden');
+        }
+      }
+    } catch (e) {
+      showToast('无法连接面板接口', 'err');
+    }
+  }
+
+  $('login-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    $('login-err').classList.add('hidden');
+    var pw = $('login-password').value;
+    var btn = $('login-submit');
+    btn.disabled = true;
+    try {
+      var res = await fetch(API + '?action=login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw })
+      });
+      var data = await res.json();
+      if (!data.ok) {
+        $('login-err').textContent = data.error || '登录失败';
+        $('login-err').classList.remove('hidden');
+      } else {
+        $('login-password').value = '';
+        showApp();
+      }
+    } catch (err) {
+      $('login-err').textContent = '网络请求失败';
+      $('login-err').classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('logout-btn').addEventListener('click', async function () {
+    try { await apiCall('logout', 'POST', {}); } catch (e) {}
+    showLogin();
+  });
+
+  // Password modal
+  $('passwd-btn').addEventListener('click', function () { $('pw-modal').classList.remove('hidden'); });
+  $('pw-close').addEventListener('click', function () { $('pw-modal').classList.add('hidden'); });
+  $('pw-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var oldPw = $('pw-old').value;
+    var newPw = $('pw-new').value;
+    var confirmPw = $('pw-confirm').value;
+    if (newPw !== confirmPw) {
+      showToast('两次输入的新密码不一致', 'err');
+      return;
+    }
+    try {
+      var data = await apiCall('change_password', 'POST', { old_password: oldPw, new_password: newPw });
+      if (!data.ok) {
+        showToast(data.error || '修改失败', 'err');
+        return;
+      }
+      $('pw-old').value = '';
+      $('pw-new').value = '';
+      $('pw-confirm').value = '';
+      $('pw-modal').classList.add('hidden');
+      showToast('管理密码已更新', 'ok');
+    } catch (err) {}
+  });
+
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-tab');
+      document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+      $('tab-basic').classList.toggle('hidden', target !== 'basic');
+      $('tab-nodes').classList.toggle('hidden', target !== 'nodes');
+      if (target === 'nodes') loadNodes();
+      if (target === 'basic') loadBasic();
+    });
+  });
+
+  async function loadStatus() {
+    try {
+      var data = await apiCall('status');
+      if (!data.ok) return;
+      var badge = $('status-badge');
+      if (data.running) {
+        badge.className = 'badge badge-ok';
+        badge.innerHTML = '<span class="badge-dot"></span>运行中';
+      } else if (data.enabled) {
+        badge.className = 'badge badge-warn';
+        badge.innerHTML = '<span class="badge-dot"></span>已开启 / 启动中或未运行';
+      } else {
+        badge.className = 'badge badge-err';
+        badge.innerHTML = '<span class="badge-dot"></span>已停止';
+      }
+      var nodeText = '主节点: ' + (data.node_remarks || '未选择');
+      if (data.is_shunt && data.shunt_default_remarks) {
+        nodeText += ' → 默认: ' + data.shunt_default_remarks;
+      }
+      $('status-node-badge').textContent = nodeText;
+      $('status-sub-hint').textContent = '共 ' + data.node_count + ' 个节点 · ' + data.subscribe_count + ' 个订阅';
+    } catch (e) {}
+  }
+
+  function populateNodeSelect(sel, nodes, selectedVal, includeSpecial, includeBuiltin) {
+    sel.innerHTML = '';
+    if (includeBuiltin) {
+      var optEmpty = document.createElement('option');
+      optEmpty.value = '';
+      optEmpty.textContent = '-- 关闭 / 不选择 --';
+      sel.appendChild(optEmpty);
+    } else {
+      var optDirect = document.createElement('option');
+      optDirect.value = '_direct';
+      optDirect.textContent = '直连 (_direct)';
+      sel.appendChild(optDirect);
+      var optBlack = document.createElement('option');
+      optBlack.value = '_blackhole';
+      optBlack.textContent = '黑洞 (_blackhole)';
+      sel.appendChild(optBlack);
+    }
+    var grouped = {};
+    var groupOrder = [];
+    nodes.forEach(function (n) {
+      if (!includeSpecial && n.protocol === '_shunt') return;
+      var g = n.group || '默认分组';
+      if (!grouped[g]) { grouped[g] = []; groupOrder.push(g); }
+      grouped[g].push(n);
+    });
+    groupOrder.forEach(function (g) {
+      var og = document.createElement('optgroup');
+      og.label = g;
+      grouped[g].forEach(function (n) {
+        var opt = document.createElement('option');
+        opt.value = n.id;
+        opt.textContent = n.remarks + (n.protocol ? ' [' + n.protocol + ']' : '');
+        og.appendChild(opt);
+      });
+      sel.appendChild(og);
+    });
+    sel.value = selectedVal || '';
+  }
+
+  function updateShuntVisibility(nodes) {
+    var selectedId = $('cfg-node').value;
+    var found = nodes.find(function (n) { return n.id === selectedId; });
+    $('cfg-shunt-wrap').classList.toggle('hidden', !(found && found.protocol === '_shunt'));
+  }
+
+  async function loadBasic() {
+    try {
+      var data = await apiCall('basic_get');
+      if (!data.ok) return;
+      var g = data.global || {};
+      $('cfg-enabled').checked = g.enabled === '1';
+      $('cfg-localhost').checked = g.localhost_proxy === '1';
+      $('cfg-client').checked = g.client_proxy === '1';
+      $('cfg-socks').checked = g.socks_enabled === '1';
+      $('cfg-direct-dns').value = g.direct_dns_protocol || 'auto';
+      $('cfg-remote-dns-proto').value = g.remote_dns_protocol || 'tcp';
+      $('cfg-remote-dns').value = g.remote_dns || '1.1.1.1';
+      $('cfg-loglevel').value = g.loglevel || 'error';
+
+      var nodes = data.nodes || [];
+      populateNodeSelect($('cfg-node'), nodes, g.node || '', true, true);
+      populateNodeSelect($('cfg-shunt-default'), nodes, data.shunt_default_node || '', false, false);
+      updateShuntVisibility(nodes);
+      $('cfg-node').onchange = function () { updateShuntVisibility(nodes); };
+    } catch (e) {}
+  }
+
+  $('basic-refresh').addEventListener('click', function () { loadStatus(); loadBasic(); });
+
+  $('basic-save').addEventListener('click', async function () {
+    var btn = $('basic-save');
+    btn.disabled = true;
+    try {
+      var payload = {
+        enabled: $('cfg-enabled').checked ? '1' : '0',
+        node: $('cfg-node').value,
+        shunt_default_node: $('cfg-shunt-default').value,
+        localhost_proxy: $('cfg-localhost').checked ? '1' : '0',
+        client_proxy: $('cfg-client').checked ? '1' : '0',
+        socks_enabled: $('cfg-socks').checked ? '1' : '0',
+        direct_dns_protocol: $('cfg-direct-dns').value,
+        remote_dns_protocol: $('cfg-remote-dns-proto').value,
+        remote_dns: $('cfg-remote-dns').value.trim(),
+        loglevel: $('cfg-loglevel').value
+      };
+      var data = await apiCall('basic_set', 'POST', payload);
+      if (data.ok) {
+        showToast('基本设置已保存并应用', 'ok');
+        setTimeout(function () { loadStatus(); loadNodes(); }, 900);
+      } else {
+        showToast(data.error || '保存失败', 'err');
+      }
+    } catch (e) {} finally {
+      btn.disabled = false;
+    }
+  });
+
+  ['start', 'restart', 'stop'].forEach(function (op) {
+    $('svc-' + op).addEventListener('click', async function () {
+      try {
+        var data = await apiCall('service', 'POST', { op: op });
+        if (data.ok) {
+          showToast('已发送' + (op === 'start' ? '启动' : op === 'stop' ? '停止' : '重启') + '指令', 'ok');
+          setTimeout(loadStatus, 1000);
+        }
+      } catch (e) {}
+    });
+  });
+
+  // Node List
+  async function loadNodes() {
+    try {
+      var data = await apiCall('nodes');
+      if (!data.ok) return;
+      state.nodes = data.nodes || [];
+      state.groups = data.groups || [];
+      state.subscribes = data.subscribes || [];
+      state.activeNode = data.active_node || '';
+      state.activeIsShunt = !!data.active_is_shunt;
+      state.activeShuntDefault = data.active_shunt_default || '';
+
+      renderSubSelect();
+      renderGroupPills();
+      renderNodes();
+    } catch (e) {}
+  }
+
+  function renderSubSelect() {
+    var sel = $('sub-select');
+    sel.innerHTML = '';
+    if (state.subscribes.length <= 1) {
+      sel.classList.add('hidden');
+      return;
+    }
+    sel.classList.remove('hidden');
+    var allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = '全部订阅 (' + state.subscribes.length + ')';
+    sel.appendChild(allOpt);
+    state.subscribes.forEach(function (s) {
+      var opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.remark || s.id;
+      sel.appendChild(opt);
+    });
+  }
+
+  function renderGroupPills() {
+    var wrap = $('group-pills');
+    wrap.innerHTML = '';
+    var all = ['全部'].concat(state.groups);
+    if (all.indexOf(state.selectedGroup) === -1) state.selectedGroup = '全部';
+    all.forEach(function (g) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill' + (state.selectedGroup === g ? ' active' : '');
+      b.textContent = g;
+      b.addEventListener('click', function () {
+        state.selectedGroup = g;
+        renderGroupPills();
+        renderNodes();
+      });
+      wrap.appendChild(b);
+    });
+  }
+
+  function latencyBadge(lat) {
+    if (lat === undefined) return '<span class="badge badge-muted">未测速</span>';
+    if (lat === 'testing') return '<span class="badge badge-primary">测速中...</span>';
+    if (lat < 0) return '<span class="badge badge-err">超时</span>';
+    if (lat <= 150) return '<span class="badge badge-ok">' + lat + ' ms</span>';
+    if (lat <= 350) return '<span class="badge badge-warn">' + lat + ' ms</span>';
+    return '<span class="badge badge-err">' + lat + ' ms</span>';
+  }
+
+  function getFilteredNodes() {
+    var q = state.searchQuery.trim().toLowerCase();
+    var list = state.nodes.filter(function (n) {
+      if (state.selectedGroup !== '全部' && n.group !== state.selectedGroup) return false;
+      if (q) {
+        var hay = (n.remarks + ' ' + n.address + ' ' + n.protocol + ' ' + n.type + ' ' + n.group).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+    if (state.sortByLatency) {
+      list = list.slice().sort(function (a, b) {
+        var la = state.latencies[a.id];
+        var lb = state.latencies[b.id];
+        var va = (typeof la === 'number' && la >= 0) ? la : 999999;
+        var vb = (typeof lb === 'number' && lb >= 0) ? lb : 999999;
+        return va - vb;
+      });
+    }
+    return list;
+  }
+
+  function renderNodes() {
+    var listEl = $('node-list');
+    var list = getFilteredNodes();
+    if (list.length === 0) {
+      listEl.innerHTML = '<div class="form-hint" style="text-align:center;padding:24px 0;">没有匹配的节点</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    list.forEach(function (n) {
+      var isGlobalActive = (n.id === state.activeNode);
+      var isShuntDef = (state.activeIsShunt && n.id === state.activeShuntDefault);
+      var card = document.createElement('div');
+      card.className = 'node-card' + ((isGlobalActive || isShuntDef) ? ' is-active' : '');
+
+      var info = document.createElement('div');
+      info.className = 'node-info';
+      var title = document.createElement('div');
+      title.className = 'node-title';
+      title.textContent = n.remarks;
+      if (isGlobalActive) {
+        var b1 = document.createElement('span');
+        b1.className = 'badge badge-primary';
+        b1.textContent = '当前主节点';
+        title.appendChild(b1);
+      }
+      if (isShuntDef) {
+        var b2 = document.createElement('span');
+        b2.className = 'badge badge-ok';
+        b2.textContent = '分流默认节点';
+        title.appendChild(b2);
+      }
+
+      var meta = document.createElement('div');
+      meta.className = 'node-meta';
+      var protoText = [n.type, n.protocol].filter(Boolean).join(' / ');
+      var addrText = (n.address && n.port) ? (n.address + ':' + n.port) : (n.address || '');
+      meta.innerHTML =
+        (protoText ? '<span class="badge badge-muted">' + escapeHtml(protoText) + '</span>' : '') +
+        (addrText ? '<span>' + escapeHtml(addrText) + '</span>' : '') +
+        '<span data-lat-id="' + escapeHtml(n.id) + '">' + latencyBadge(state.latencies[n.id]) + '</span>';
+
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      var actions = document.createElement('div');
+      actions.className = 'node-actions';
+
+      if (!n.is_special && n.address && n.port) {
+        var pingBtn = document.createElement('button');
+        pingBtn.type = 'button';
+        pingBtn.className = 'btn btn-sm';
+        pingBtn.textContent = '测速';
+        pingBtn.addEventListener('click', function () { testOneNode(n.id); });
+        actions.appendChild(pingBtn);
+      }
+
+      if (state.activeIsShunt && !n.is_special) {
+        var shuntBtn = document.createElement('button');
+        shuntBtn.type = 'button';
+        shuntBtn.className = 'btn btn-sm ' + (isShuntDef ? '' : 'btn-primary');
+        shuntBtn.disabled = isShuntDef;
+        shuntBtn.textContent = isShuntDef ? '当前默认' : '设为默认节点';
+        shuntBtn.addEventListener('click', function () { switchNode(n.id, 'shunt_default'); });
+        actions.appendChild(shuntBtn);
+      } else {
+        var swBtn = document.createElement('button');
+        swBtn.type = 'button';
+        swBtn.className = 'btn btn-sm ' + (isGlobalActive ? '' : 'btn-primary');
+        swBtn.disabled = isGlobalActive;
+        swBtn.textContent = isGlobalActive ? '当前使用中' : '切换节点';
+        swBtn.addEventListener('click', function () { switchNode(n.id, 'global'); });
+        actions.appendChild(swBtn);
+      }
+
+      card.appendChild(info);
+      card.appendChild(actions);
+      listEl.appendChild(card);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  async function switchNode(id, target) {
+    try {
+      var data = await apiCall('node_switch', 'POST', { id: id, target: target });
+      if (data.ok) {
+        showToast('节点已切换' + (data.restarted ? '，正在重启生效' : ''), 'ok');
+        await loadNodes();
+        setTimeout(loadStatus, 800);
+      } else {
+        showToast(data.error || '切换失败', 'err');
+      }
+    } catch (e) {}
+  }
+
+  async function testOneNode(id) {
+    state.latencies[id] = 'testing';
+    var slot = document.querySelector('[data-lat-id="' + CSS.escape(id) + '"]');
+    if (slot) slot.innerHTML = latencyBadge('testing');
+    try {
+      var data = await apiCall('tcping', 'POST', { id: id });
+      state.latencies[id] = (data && typeof data.latency === 'number') ? data.latency : -1;
+    } catch (e) {
+      state.latencies[id] = -1;
+    }
+    var slotAfter = document.querySelector('[data-lat-id="' + CSS.escape(id) + '"]');
+    if (slotAfter) slotAfter.innerHTML = latencyBadge(state.latencies[id]);
+  }
+
+  $('tcping-all-btn').addEventListener('click', async function () {
+    if (state.testingAll) return;
+    var targets = getFilteredNodes().filter(function (n) { return !n.is_special && n.address && n.port; });
+    if (targets.length === 0) {
+      showToast('没有可测速的节点', 'err');
+      return;
+    }
+    state.testingAll = true;
+    var btn = $('tcping-all-btn');
+    var done = 0;
+    btn.textContent = '测速中 (0/' + targets.length + ')';
+    var idx = 0;
+    async function worker() {
+      while (idx < targets.length) {
+        var cur = targets[idx++];
+        await testOneNode(cur.id);
+        done++;
+        btn.textContent = '测速中 (' + done + '/' + targets.length + ')';
+      }
+    }
+    var workers = [];
+    for (var i = 0; i < Math.min(4, targets.length); i++) workers.push(worker());
+    await Promise.all(workers);
+    state.testingAll = false;
+    btn.textContent = '全部测速';
+    if (state.sortByLatency) renderNodes();
+    showToast('全部节点测速完成', 'ok');
+  });
+
+  $('node-search').addEventListener('input', function (e) {
+    state.searchQuery = e.target.value;
+    renderNodes();
+  });
+
+  $('node-sort-btn').addEventListener('click', function () {
+    state.sortByLatency = !state.sortByLatency;
+    $('node-sort-btn').textContent = '延迟排序: ' + (state.sortByLatency ? '开' : '关');
+    renderNodes();
+  });
+
+  $('sub-update-btn').addEventListener('click', async function () {
+    if (state.subscribes.length === 0) {
+      showToast('PassWall 2 中未配置订阅链接', 'err');
+      return;
+    }
+    var section = state.subscribes.length > 1 ? $('sub-select').value : 'all';
+    var btn = $('sub-update-btn');
+    btn.disabled = true;
+    try {
+      var data = await apiCall('subscribe_update', 'POST', { section: section });
+      if (!data.ok) {
+        showToast(data.error || '触发订阅失败', 'err');
+        btn.disabled = false;
+        return;
+      }
+      $('sub-log-wrap').classList.remove('hidden');
+      $('sub-status-text').textContent = '正在后台更新订阅...';
+      $('sub-log-box').textContent = '已触发订阅更新...';
+      pollSubscribe();
+    } catch (e) {
+      btn.disabled = false;
+    }
+  });
+
+  function pollSubscribe() {
+    clearInterval(state.subPollTimer);
+    var ticks = 0;
+    state.subPollTimer = setInterval(async function () {
+      ticks++;
+      try {
+        var data = await apiCall('subscribe_status');
+        if (data.log) $('sub-log-box').textContent = data.log;
+        if (!data.running || ticks > 45) {
+          clearInterval(state.subPollTimer);
+          $('sub-update-btn').disabled = false;
+          $('sub-status-text').textContent = data.running ? '订阅仍在后台执行，可稍后刷新' : '订阅更新已完成';
+          await loadNodes();
+          loadStatus();
+          if (!data.running) showToast('订阅更新完成', 'ok');
+        }
+      } catch (e) {
+        clearInterval(state.subPollTimer);
+        $('sub-update-btn').disabled = false;
+      }
+    }, 1500);
+  }
+
+  initAuth();
+})();
+</script>
+</body>
+</html>

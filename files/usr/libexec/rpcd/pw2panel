@@ -1,0 +1,81 @@
+#!/bin/sh
+# rpcd ubus plugin for openwrt-passwall2-panel
+
+COMMON_LIB="${PW2_COMMON_SH:-/usr/lib/pw2panel/common.sh}"
+if [ -f "$COMMON_LIB" ]; then
+	. "$COMMON_LIB"
+fi
+
+read_json_var() {
+	local input="$1"
+	local key="$2"
+	local val=""
+	if [ -f /usr/share/libubox/jshn.sh ]; then
+		. /usr/share/libubox/jshn.sh
+		json_init
+		json_load "$input" 2>/dev/null || true
+		json_get_var val "$key" 2>/dev/null || true
+		printf '%s' "$val"
+		return 0
+	fi
+	if command -v jsonfilter >/dev/null 2>&1; then
+		val="$(printf '%s' "$input" | jsonfilter -e "@.${key}" 2>/dev/null || true)"
+		printf '%s' "$val"
+		return 0
+	fi
+	printf '%s' "$input" | sed -n "s/.*\"${key}\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+}
+
+case "$1" in
+	list)
+		printf '{"status":{},"service":{"op":"str"},"set_password":{"password":"str"},"apply":{}}\n'
+		;;
+	call)
+		method="$2"
+		input="$(cat)"
+		case "$method" in
+			status)
+				pw2_status_json
+				;;
+			service)
+				op="$(read_json_var "$input" "op")"
+				case "$op" in
+					start|stop|restart)
+						if [ -x /etc/init.d/pw2panel ]; then
+							/etc/init.d/pw2panel "$op" >/dev/null 2>&1
+						fi
+						printf '{"ok":true,"op":"%s"}\n' "$op"
+						;;
+					*)
+						printf '{"ok":false,"error":"invalid op"}\n'
+						;;
+				esac
+				;;
+			set_password)
+				pw="$(read_json_var "$input" "password")"
+				if [ "${#pw}" -lt 4 ]; then
+					printf '{"ok":false,"error":"password too short"}\n'
+				elif pw2_set_password "$pw"; then
+					printf '{"ok":true}\n'
+				else
+					printf '{"ok":false,"error":"failed to set password"}\n'
+				fi
+				;;
+			apply)
+				pw2_sync_dns
+				if [ -x /etc/init.d/pw2panel ]; then
+					if [ "$(pw2_get_enabled)" = "1" ]; then
+						/etc/init.d/pw2panel enable >/dev/null 2>&1 || true
+						/etc/init.d/pw2panel restart >/dev/null 2>&1 || true
+					else
+						/etc/init.d/pw2panel stop >/dev/null 2>&1 || true
+					fi
+				fi
+				printf '{"ok":true}\n'
+				;;
+			*)
+				printf '{"ok":false,"error":"unknown method"}\n'
+				;;
+		esac
+		;;
+esac

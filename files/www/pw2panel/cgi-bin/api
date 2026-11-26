@@ -1,0 +1,1031 @@
+#!/usr/bin/lua
+-- CGI API backend for openwrt-passwall2-panel
+-- Compatible with OpenWrt Lua 5.1 - 5.4
+
+local VERSION = "1.0.0"
+local COMMON_SH = os.getenv("PW2_COMMON_SH") or "/usr/lib/pw2panel/common.sh"
+local SESSION_DIR = os.getenv("PW2_SESSION_DIR") or "/tmp/pw2panel_sessions"
+local RATELIMIT_DIR = os.getenv("PW2_RATELIMIT_DIR") or "/tmp/pw2panel_ratelimit"
+local SUB_LOG = os.getenv("PW2_SUB_LOG") or "/tmp/pw2panel_sub.log"
+local PW2_LOG = "/tmp/log/passwall2.log"
+
+-- Pure Lua JSON fallback + luci.jsonc support
+local json = {}
+do
+	local ok, jsonc = pcall(require, "luci.jsonc")
+	if ok and jsonc and jsonc.stringify and jsonc.parse then
+		json.encode = jsonc.stringify
+		json.decode = jsonc.parse
+	else
+		local escape_map = {
+			['"'] = '\\"',
+			['\\'] = '\\\\',
+			['\b'] = '\\b',
+			['\f'] = '\\f',
+			['\n'] = '\\n',
+			['\r'] = '\\r',
+			['\t'] = '\\t'
+		}
+		local function encode_str(s)
+			return '"' .. s:gsub('[%z\1-\31\\"]', function(c)
+				if escape_map[c] then return escape_map[c] end
+				return string.format("\\u%04x", string.byte(c))
+			end) .. '"'
+		end
+		local function is_array(t)
+			local max = 0
+			local count = 0
+			for k, _ in pairs(t) do
+				if type(k) ~= "number" or k < 1 or math.floor(k) ~= k then
+					return false
+				end
+				if k > max then max = k end
+				count = count + 1
+			end
+			return max == count
+		end
+		local function encode_val(v)
+			local tv = type(v)
+			if v == nil then
+				return "null"
+			elseif tv == "boolean" then
+				return v and "true" or "false"
+			elseif tv == "number" then
+				if v ~= v or v == math.huge or v == -math.huge then
+					return "null"
+				end
+				return tostring(v)
+			elseif tv == "string" then
+				return encode_str(v)
+			elseif tv == "table" then
+				local parts = {}
+				if is_array(v) then
+					for i = 1, #v do
+						parts[i] = encode_val(v[i])
+					end
+					return "[" .. table.concat(parts, ",") .. "]"
+				else
+					for k, val in pairs(v) do
+						if type(k) == "string" or type(k) == "number" then
+							parts[#parts + 1] = encode_str(tostring(k)) .. ":" .. encode_val(val)
+						end
+					end
+					return "{" .. table.concat(parts, ",") .. "}"
+				end
+			else
+				return "null"
+			end
+		end
+		json.encode = encode_val
+
+		local function skip_ws(s, i)
+			local _, j = s:find("^[ \t\r\n]*", i)
+			return (j or i - 1) + 1
+		end
+		local parse_val
+		local function parse_str(s, i)
+			i = i + 1
+			local res = {}
+			while i <= #s do
+				local c = s:sub(i, i)
+				if c == '"' then
+					return table.concat(res), i + 1
+				elseif c == '\\' then
+					local n = s:sub(i + 1, i + 1)
+					if n == '"' or n == '\\' or n == '/' then
+						res[#res + 1] = n; i = i + 2
+					elseif n == 'b' then res[#res + 1] = '\b'; i = i + 2
+					elseif n == 'f' then res[#res + 1] = '\f'; i = i + 2
+					elseif n == 'n' then res[#res + 1] = '\n'; i = i + 2
+					elseif n == 'r' then res[#res + 1] = '\r'; i = i + 2
+					elseif n == 't' then res[#res + 1] = '\t'; i = i + 2
+					elseif n == 'u' then
+						local hex = s:sub(i + 2, i + 5)
+						local code = tonumber(hex, 16)
+						if code then
+							if code < 128 then
+								res[#res + 1] = string.char(code)
+							elseif code < 2048 then
+								local b1 = 192 + math.floor(code / 64)
+								local b2 = 128 + (code % 64)
+								res[#res + 1] = string.char(b1, b2)
+							else
+								local b1 = 224 + math.floor(code / 4096)
+								local b2 = 128 + (math.floor(code / 64) % 64)
+								local b3 = 128 + (code % 64)
+								res[#res + 1] = string.char(b1, b2, b3)
+							end
+						end
+						i = i + 6
+					else
+						return nil, i
+					end
+				else
+					res[#res + 1] = c
+					i = i + 1
+				end
+			end
+			return nil, i
+		end
+		local function parse_arr(s, i)
+			i = skip_ws(s, i + 1)
+			local arr = {}
+			if s:sub(i, i) == ']' then return arr, i + 1 end
+			while i <= #s do
+				local val
+				val, i = parse_val(s, i)
+				arr[#arr + 1] = val
+				i = skip_ws(s, i)
+				local c = s:sub(i, i)
+				if c == ']' then return arr, i + 1 end
+				if c ~= ',' then return nil, i end
+				i = skip_ws(s, i + 1)
+			end
+			return nil, i
+		end
+		local function parse_obj(s, i)
+			i = skip_ws(s, i + 1)
+			local obj = {}
+			if s:sub(i, i) == '}' then return obj, i + 1 end
+			while i <= #s do
+				if s:sub(i, i) ~= '"' then return nil, i end
+				local key
+				key, i = parse_str(s, i)
+				if not key then return nil, i end
+				i = skip_ws(s, i)
+				if s:sub(i, i) ~= ':' then return nil, i end
+				i = skip_ws(s, i + 1)
+				local val
+				val, i = parse_val(s, i)
+				obj[key] = val
+				i = skip_ws(s, i)
+				local c = s:sub(i, i)
+				if c == '}' then return obj, i + 1 end
+				if c ~= ',' then return nil, i end
+				i = skip_ws(s, i + 1)
+			end
+			return nil, i
+		end
+		parse_val = function(s, i)
+			i = skip_ws(s, i)
+			local c = s:sub(i, i)
+			if c == '"' then return parse_str(s, i)
+			elseif c == '{' then return parse_obj(s, i)
+			elseif c == '[' then return parse_arr(s, i)
+			elseif s:sub(i, i + 3) == "true" then return true, i + 4
+			elseif s:sub(i, i + 4) == "false" then return false, i + 5
+			elseif s:sub(i, i + 3) == "null" then return nil, i + 4
+			else
+				local num = s:match("^%-?%d+%.?%d*[eE]?[%+%-]?%d*", i)
+				if num and #num > 0 then
+					return tonumber(num), i + #num
+				end
+			end
+			return nil, i
+		end
+		json.decode = function(s)
+			if type(s) ~= "string" or s == "" then return nil end
+			local ok_d, val = pcall(parse_val, s, 1)
+			if ok_d then return val end
+			return nil
+		end
+	end
+end
+
+-- Helpers
+local function trim(s)
+	if type(s) ~= "string" then return "" end
+	return s:match("^%s*(.-)%s*$") or ""
+end
+
+local function shell_quote(s)
+	if type(s) ~= "string" then s = tostring(s or "") end
+	return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+local function is_safe_id(s)
+	if type(s) ~= "string" or s == "" or #s > 128 then return false end
+	return s:match("^[A-Za-z0-9_@%.%-]+$") ~= nil
+end
+
+local function is_safe_host(s)
+	if type(s) ~= "string" or s == "" or #s > 253 then return false end
+	return s:match("^[A-Za-z0-9_%.%:%-]+$") ~= nil
+end
+
+local function is_safe_hex(s)
+	if type(s) ~= "string" or s == "" or #s > 128 then return false end
+	return s:match("^[A-Fa-f0-9]+$") ~= nil
+end
+
+local function exec_capture(cmd)
+	local p = io.popen(cmd .. " 2>/dev/null")
+	if not p then return "" end
+	local out = p:read("*a") or ""
+	p:close()
+	return out
+end
+
+local function exec_exit(cmd)
+	local r = os.execute(cmd .. " >/dev/null 2>&1")
+	if type(r) == "number" then return r == 0 end
+	return r == true
+end
+
+local function command_exists(name)
+	if not is_safe_id(name) then return false end
+	return exec_exit("command -v " .. shell_quote(name))
+end
+
+local function ensure_dir(path)
+	if not is_safe_host(path:gsub("/", "")) then
+		-- path may start with /
+	end
+	exec_exit("mkdir -p " .. shell_quote(path) .. " && chmod 700 " .. shell_quote(path))
+end
+
+local function urldecode(s)
+	if not s then return "" end
+	s = s:gsub("+", " ")
+	s = s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+	return s
+end
+
+local function parse_query(qs)
+	local params = {}
+	if not qs or qs == "" then return params end
+	for pair in qs:gmatch("[^&]+") do
+		local k, v = pair:match("^([^=]+)=?(.*)$")
+		if k then
+			params[urldecode(k)] = urldecode(v or "")
+		end
+	end
+	return params
+end
+
+local function read_body()
+	local len = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
+	if len <= 0 or len > 1048576 then return {} end
+	local raw = io.read(len) or ""
+	if raw == "" then return {} end
+	local ct = os.getenv("CONTENT_TYPE") or ""
+	if ct:find("application/json", 1, true) or raw:sub(1, 1) == "{" then
+		local parsed = json.decode(raw)
+		if type(parsed) == "table" then return parsed end
+		return {}
+	end
+	return parse_query(raw)
+end
+
+local function get_cookie(name)
+	local raw = os.getenv("HTTP_COOKIE") or ""
+	for part in raw:gmatch("[^;]+") do
+		local k, v = trim(part):match("^([^=]+)=(.*)$")
+		if k == name then return trim(v) end
+	end
+	return ""
+end
+
+local extra_headers = {}
+local function add_header(h)
+	extra_headers[#extra_headers + 1] = h
+end
+
+local function respond(data, status_str)
+	io.write("Status: " .. (status_str or "200 OK") .. "\r\n")
+	io.write("Content-Type: application/json; charset=utf-8\r\n")
+	io.write("Cache-Control: no-store, no-cache, must-revalidate\r\n")
+	for _, h in ipairs(extra_headers) do
+		io.write(h .. "\r\n")
+	end
+	io.write("\r\n")
+	io.write(json.encode(data))
+	os.exit(0)
+end
+
+local function respond_err(msg, code, status_str)
+	respond({ ok = false, error = msg, code = code or "ERR" }, status_str or "200 OK")
+end
+
+-- UCI wrapper
+local function new_uci()
+	local ok, uci_mod = pcall(require, "uci")
+	if ok and uci_mod then
+		return uci_mod.cursor()
+	end
+	-- CLI fallback cursor
+	local cursor = {}
+	function cursor:get(pkg, sec, opt)
+		local q = pkg .. "." .. sec .. (opt and ("." .. opt) or "")
+		local out = trim(exec_capture("uci -q get " .. shell_quote(q)))
+		if out == "" then return nil end
+		return out
+	end
+	function cursor:set(pkg, sec, opt, val)
+		return exec_exit("uci set " .. shell_quote(pkg .. "." .. sec .. "." .. opt .. "=" .. tostring(val)))
+	end
+	function cursor:commit(pkg)
+		return exec_exit("uci commit " .. shell_quote(pkg))
+	end
+	function cursor:foreach(pkg, stype, cb)
+		local raw = exec_capture("uci -q show " .. shell_quote(pkg))
+		local sections = {}
+		local order = {}
+		for line in raw:gmatch("[^\r\n]+") do
+			local sname, val = line:match("^[^%.]+%.([^%.=]+)=([^=]+)$")
+			if sname and val == stype then
+				if not sections[sname] then
+					sections[sname] = { [".name"] = sname, [".type"] = stype }
+					order[#order + 1] = sname
+				end
+			else
+				local s2, opt, v2 = line:match("^[^%.]+%.([^%.]+)%.([^=]+)=(.*)$")
+				if s2 and sections[s2] then
+					v2 = v2:gsub("^'", ""):gsub("'$", "")
+					sections[s2][opt] = v2
+				end
+			end
+		end
+		for _, sname in ipairs(order) do
+			if cb(sections[sname]) == false then break end
+		end
+	end
+	return cursor
+end
+
+local function get_global_section(u)
+	local found = "@global[0]"
+	u:foreach("passwall2", "global", function(s)
+		if s[".name"] then
+			found = s[".name"]
+			return false
+		end
+	end)
+	return found
+end
+
+-- Random hex token
+local function gen_token(bytes)
+	bytes = bytes or 32
+	local f = io.open("/dev/urandom", "rb")
+	if f then
+		local data = f:read(bytes)
+		f:close()
+		if data and #data == bytes then
+			local out = {}
+			for i = 1, #data do
+				out[i] = string.format("%02x", string.byte(data, i))
+			end
+			return table.concat(out)
+		end
+	end
+	local hex = trim(exec_capture("openssl rand -hex " .. tostring(bytes)))
+	if is_safe_hex(hex) then return hex end
+	math.randomseed(os.time())
+	local out = {}
+	for i = 1, bytes do
+		out[i] = string.format("%02x", math.random(0, 255))
+	end
+	return table.concat(out)
+end
+
+-- Session & rate limiting
+local function get_session_ttl(u)
+	local ttl = tonumber(u:get("pw2panel", "main", "session_ttl") or "86400") or 86400
+	if ttl < 60 then ttl = 60 end
+	return ttl
+end
+
+local function get_token_from_req()
+	local tok = get_cookie("pw2_sid")
+	if tok == "" then
+		tok = trim(os.getenv("HTTP_X_PW2_TOKEN") or "")
+	end
+	if is_safe_hex(tok) and #tok >= 32 then
+		return tok
+	end
+	return ""
+end
+
+local function validate_session(u)
+	local tok = get_token_from_req()
+	if tok == "" then return false, "" end
+	local path = SESSION_DIR .. "/" .. tok
+	local f = io.open(path, "r")
+	if not f then return false, "" end
+	local exp = tonumber(trim(f:read("*a") or "0")) or 0
+	f:close()
+	local now = os.time()
+	if exp < now then
+		os.remove(path)
+		return false, ""
+	end
+	-- Refresh TTL on active request
+	local ttl = get_session_ttl(u)
+	local fw = io.open(path, "w")
+	if fw then
+		fw:write(tostring(now + ttl))
+		fw:close()
+	end
+	return true, tok
+end
+
+local function create_session(u)
+	ensure_dir(SESSION_DIR)
+	local tok = gen_token(32)
+	local ttl = get_session_ttl(u)
+	local path = SESSION_DIR .. "/" .. tok
+	local f = io.open(path, "w")
+	if f then
+		f:write(tostring(os.time() + ttl))
+		f:close()
+		exec_exit("chmod 600 " .. shell_quote(path))
+	end
+	add_header("Set-Cookie: pw2_sid=" .. tok .. "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" .. tostring(ttl))
+	return tok
+end
+
+local function clear_all_sessions_except(keep_tok)
+	local out = exec_capture("ls -1 " .. shell_quote(SESSION_DIR))
+	for name in out:gmatch("[^\r\n]+") do
+		name = trim(name)
+		if is_safe_hex(name) and name ~= keep_tok then
+			os.remove(SESSION_DIR .. "/" .. name)
+		end
+	end
+end
+
+local function get_client_ip()
+	local ip = trim(os.getenv("REMOTE_ADDR") or "unknown")
+	return ip:gsub("[^A-Za-z0-9%.%:]", "_")
+end
+
+local function check_rate_limit()
+	local ip = get_client_ip()
+	local path = RATELIMIT_DIR .. "/" .. ip
+	local f = io.open(path, "r")
+	if not f then return true end
+	local content = trim(f:read("*a") or "")
+	f:close()
+	local count, first_ts = content:match("^(%d+):(%d+)$")
+	count = tonumber(count) or 0
+	first_ts = tonumber(first_ts) or 0
+	local now = os.time()
+	if now - first_ts > 60 then
+		os.remove(path)
+		return true
+	end
+	if count >= 5 then
+		return false
+	end
+	return true
+end
+
+local function record_failed_login()
+	ensure_dir(RATELIMIT_DIR)
+	local ip = get_client_ip()
+	local path = RATELIMIT_DIR .. "/" .. ip
+	local now = os.time()
+	local count = 0
+	local first_ts = now
+	local f = io.open(path, "r")
+	if f then
+		local content = trim(f:read("*a") or "")
+		f:close()
+		local c, t = content:match("^(%d+):(%d+)$")
+		c = tonumber(c)
+		t = tonumber(t)
+		if c and t and (now - t <= 60) then
+			count = c
+			first_ts = t
+		end
+	end
+	local fw = io.open(path, "w")
+	if fw then
+		fw:write(tostring(count + 1) .. ":" .. tostring(first_ts))
+		fw:close()
+	end
+end
+
+local function clear_rate_limit()
+	local ip = get_client_ip()
+	os.remove(RATELIMIT_DIR .. "/" .. ip)
+end
+
+local function verify_password_shell(password, hash)
+	if type(password) ~= "string" or password == "" or type(hash) ~= "string" or hash == "" then
+		return false
+	end
+	return exec_exit("sh " .. shell_quote(COMMON_SH) .. " verify_password " .. shell_quote(password) .. " " .. shell_quote(hash))
+end
+
+local function set_password_shell(password)
+	local out = trim(exec_capture("sh " .. shell_quote(COMMON_SH) .. " hash_password " .. shell_quote(password)))
+	return out
+end
+
+-- PassWall2 helpers
+local function passwall2_running()
+	if exec_exit("test -x /bin/busybox") then
+		if exec_exit("/bin/busybox top -bn1 | grep -v 'grep' | grep 'passwall2/bin/' | grep -q '/acl_default\\.json'") then
+			return true
+		end
+	end
+	if exec_exit("ps w | grep -v 'grep' | grep 'passwall2/bin/' | grep -q '/acl_default\\.json'") then
+		return true
+	end
+	return exec_exit("ps | grep -v 'grep' | grep -q 'passwall2/bin/'")
+end
+
+local function subscribe_running()
+	if command_exists("pgrep") then
+		if exec_exit("pgrep -f 'passwall2/subscribe.lua'") then return true end
+	end
+	return exec_exit("ps w | grep -v 'grep' | grep -q 'passwall2/subscribe.lua'")
+end
+
+local function get_node_info(u, id)
+	if not id or id == "" then return nil end
+	local remarks = u:get("passwall2", id, "remarks")
+	local proto = u:get("passwall2", id, "protocol")
+	local ntype = u:get("passwall2", id, "type")
+	local address = u:get("passwall2", id, "address")
+	local port = u:get("passwall2", id, "port")
+	local group = u:get("passwall2", id, "group")
+	local default_node = u:get("passwall2", id, "default_node")
+	if not remarks and not proto and not ntype then
+		return nil
+	end
+	return {
+		id = id,
+		remarks = remarks or id,
+		protocol = proto or "",
+		type = ntype or "",
+		address = address or "",
+		port = port or "",
+		group = (group and group ~= "") and group or "默认分组",
+		default_node = default_node or "",
+		is_special = (proto == "_shunt" or proto == "_balancing" or proto == "_urltest" or proto == "_iface")
+	}
+end
+
+local function list_nodes(u)
+	local nodes = {}
+	local groups_map = {}
+	local groups = {}
+	u:foreach("passwall2", "nodes", function(s)
+		local id = s[".name"]
+		if id and (s.remarks or s.address or s.protocol) then
+			local proto = s.protocol or ""
+			local is_special = (proto == "_shunt" or proto == "_balancing" or proto == "_urltest" or proto == "_iface")
+			local grp = (s.group and s.group ~= "") and s.group or "默认分组"
+			if is_special and (not s.group or s.group == "") then
+				grp = "功能/分流"
+			end
+			if not groups_map[grp] then
+				groups_map[grp] = true
+				groups[#groups + 1] = grp
+			end
+			nodes[#nodes + 1] = {
+				id = id,
+				remarks = s.remarks or id,
+				type = s.type or "",
+				protocol = proto,
+				address = s.address or "",
+				port = s.port or "",
+				group = grp,
+				default_node = s.default_node or "",
+				is_special = is_special
+			}
+		end
+	end)
+	return nodes, groups
+end
+
+local function list_subscribes(u)
+	local subs = {}
+	u:foreach("passwall2", "subscribe_list", function(s)
+		if s[".name"] then
+			subs[#subs + 1] = {
+				id = s[".name"],
+				remark = s.remark or s[".name"],
+				url = s.url or ""
+			}
+		end
+	end)
+	return subs
+end
+
+local function run_passwall2_service(op)
+	if op ~= "start" and op ~= "stop" and op ~= "restart" then return false end
+	if exec_exit("test -x /etc/init.d/passwall2") then
+		os.execute("/etc/init.d/passwall2 " .. op .. " >/dev/null 2>&1 &")
+		return true
+	end
+	return false
+end
+
+local function tcping_via_nixio(address, port)
+	local ok_n, nixio = pcall(require, "nixio")
+	if not ok_n or not nixio then return nil, "none" end
+	local host = address:gsub("^%[", ""):gsub("%]$", "")
+	local port_num = tonumber(port)
+	if not port_num then return -1, "nixio" end
+
+	local ok_r, addrs = pcall(nixio.getaddrinfo, host, nil, { socktype = "stream" })
+	local family = "inet"
+	local target_ip = host
+	if ok_r and type(addrs) == "table" and addrs[1] then
+		target_ip = addrs[1].address or host
+		family = addrs[1].family or (target_ip:find(":", 1, true) and "inet6" or "inet")
+	elseif host:find(":", 1, true) then
+		family = "inet6"
+	end
+
+	local sock = nixio.socket(family, "stream")
+	if not sock then return -1, "nixio" end
+	sock:setblocking(false)
+
+	local t1_s, t1_u = nixio.gettimeofday()
+	local res, err_code = sock:connect(target_ip, port_num)
+	if res then
+		local t2_s, t2_u = nixio.gettimeofday()
+		sock:close()
+		local ms = ((t2_s - t1_s) * 1000) + ((t2_u - t1_u) / 1000)
+		return math.floor(ms + 0.5), "nixio"
+	end
+
+	local poll_res = nixio.poll({ { fd = sock, events = nixio.poll_flags("out") } }, 2000)
+	if poll_res and poll_res > 0 then
+		local so_err = sock:getopt("socket", "error")
+		if so_err == 0 or so_err == nil then
+			local t2_s, t2_u = nixio.gettimeofday()
+			sock:close()
+			local ms = ((t2_s - t1_s) * 1000) + ((t2_u - t1_u) / 1000)
+			return math.floor(ms + 0.5), "nixio"
+		end
+	end
+	sock:close()
+	return -1, "nixio"
+end
+
+-- Main router
+local query = parse_query(os.getenv("QUERY_STRING") or "")
+local method = (os.getenv("REQUEST_METHOD") or "GET"):upper()
+local action = trim(query.action or "")
+local u = new_uci()
+
+-- Public endpoints
+if action == "auth_status" then
+	local authed = validate_session(u)
+	local p_hash = u:get("pw2panel", "main", "password_hash") or ""
+	respond({
+		ok = true,
+		authenticated = authed,
+		password_configured = (p_hash ~= ""),
+		domain = u:get("pw2panel", "main", "domain") or "op.passwall",
+		access_mode = u:get("pw2panel", "main", "access_mode") or "alias",
+		port = tonumber(u:get("pw2panel", "main", "port") or "8088") or 8088,
+		version = VERSION
+	})
+end
+
+if action == "login" then
+	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
+	if not check_rate_limit() then
+		respond_err("登录失败次数过多，请 60 秒后重试", "RATE_LIMIT")
+	end
+	local body = read_body()
+	local password = body.password or ""
+	local p_hash = u:get("pw2panel", "main", "password_hash") or ""
+	if p_hash == "" then
+		respond_err("尚未设置管理密码，请先在路由器终端执行 pw2 passwd 设置", "NO_PASSWORD")
+	end
+	if not verify_password_shell(password, p_hash) then
+		record_failed_login()
+		respond_err("管理密码错误", "AUTH_FAILED")
+	end
+	clear_rate_limit()
+	local tok = create_session(u)
+	respond({ ok = true, token = tok })
+end
+
+-- Auth barrier
+local authed, current_tok = validate_session(u)
+if not authed then
+	respond_err("未登录或会话已过期", "UNAUTHORIZED", "401 Unauthorized")
+end
+
+if action == "logout" then
+	if current_tok ~= "" then
+		os.remove(SESSION_DIR .. "/" .. current_tok)
+	end
+	add_header("Set-Cookie: pw2_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+	respond({ ok = true })
+end
+
+if action == "change_password" then
+	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
+	local body = read_body()
+	local old_pw = body.old_password or ""
+	local new_pw = body.new_password or ""
+	if #new_pw < 4 then
+		respond_err("新密码长度不能少于 4 位", "INVALID_INPUT")
+	end
+	local p_hash = u:get("pw2panel", "main", "password_hash") or ""
+	if p_hash ~= "" and not verify_password_shell(old_pw, p_hash) then
+		respond_err("当前密码不正确", "AUTH_FAILED")
+	end
+	local new_hash = set_password_shell(new_pw)
+	if not new_hash or new_hash == "" then
+		respond_err("生成密码哈希失败", "INTERNAL")
+	end
+	u:set("pw2panel", "main", "password_hash", new_hash)
+	u:commit("pw2panel")
+	local fresh_tok = create_session(u)
+	clear_all_sessions_except(fresh_tok)
+	respond({ ok = true, token = fresh_tok })
+end
+
+if action == "status" then
+	local gsec = get_global_section(u)
+	local enabled = u:get("passwall2", gsec, "enabled") or "0"
+	local node_id = u:get("passwall2", gsec, "node") or ""
+	local node_info = get_node_info(u, node_id)
+	local shunt_default_id = ""
+	local shunt_default_remarks = ""
+	if node_info and node_info.protocol == "_shunt" and node_info.default_node ~= "" then
+		shunt_default_id = node_info.default_node
+		local s_info = get_node_info(u, shunt_default_id)
+		shunt_default_remarks = s_info and s_info.remarks or shunt_default_id
+	end
+	local nodes = list_nodes(u)
+	local subs = list_subscribes(u)
+	respond({
+		ok = true,
+		running = passwall2_running(),
+		enabled = (enabled == "1"),
+		node = node_id,
+		node_remarks = node_info and node_info.remarks or (node_id ~= "" and node_id or "未选择"),
+		node_protocol = node_info and node_info.protocol or "",
+		is_shunt = (node_info ~= nil and node_info.protocol == "_shunt"),
+		shunt_default_node = shunt_default_id,
+		shunt_default_remarks = shunt_default_remarks,
+		node_count = #nodes,
+		subscribe_count = #subs,
+		subscribing = subscribe_running()
+	})
+end
+
+if action == "basic_get" then
+	local gsec = get_global_section(u)
+	local node_id = u:get("passwall2", gsec, "node") or ""
+	local node_info = get_node_info(u, node_id)
+	local nodes = list_nodes(u)
+	local compact_nodes = {}
+	for _, n in ipairs(nodes) do
+		compact_nodes[#compact_nodes + 1] = {
+			id = n.id,
+			remarks = n.remarks,
+			protocol = n.protocol,
+			type = n.type,
+			group = n.group,
+			is_special = n.is_special
+		}
+	end
+	respond({
+		ok = true,
+		global = {
+			enabled = u:get("passwall2", gsec, "enabled") or "0",
+			node = node_id,
+			localhost_proxy = u:get("passwall2", gsec, "localhost_proxy") or "1",
+			client_proxy = u:get("passwall2", gsec, "client_proxy") or "1",
+			socks_enabled = u:get("passwall2", gsec, "socks_enabled") or "0",
+			direct_dns_protocol = u:get("passwall2", gsec, "direct_dns_protocol") or "auto",
+			remote_dns_protocol = u:get("passwall2", gsec, "remote_dns_protocol") or "tcp",
+			remote_dns = u:get("passwall2", gsec, "remote_dns") or "1.1.1.1",
+			loglevel = u:get("passwall2", gsec, "loglevel") or "error"
+		},
+		is_shunt = (node_info ~= nil and node_info.protocol == "_shunt"),
+		shunt_default_node = (node_info and node_info.default_node) or "",
+		nodes = compact_nodes
+	})
+end
+
+if action == "basic_set" then
+	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
+	local body = read_body()
+	local gsec = get_global_section(u)
+
+	local function set_flag(opt, val)
+		if val ~= nil then
+			local v = (tostring(val) == "1" or val == true) and "1" or "0"
+			u:set("passwall2", gsec, opt, v)
+		end
+	end
+
+	set_flag("enabled", body.enabled)
+	set_flag("localhost_proxy", body.localhost_proxy)
+	set_flag("client_proxy", body.client_proxy)
+	set_flag("socks_enabled", body.socks_enabled)
+
+	if body.node ~= nil then
+		local n = tostring(body.node)
+		if n == "" then
+			u:set("passwall2", gsec, "node", "")
+		elseif is_safe_id(n) and get_node_info(u, n) then
+			u:set("passwall2", gsec, "node", n)
+		else
+			respond_err("无效的主节点 ID", "INVALID_NODE")
+		end
+	end
+
+	local valid_direct_dns = { auto = true, dnsmasq = true, udp = true, tcp = true, doh = true }
+	if body.direct_dns_protocol and valid_direct_dns[tostring(body.direct_dns_protocol)] then
+		u:set("passwall2", gsec, "direct_dns_protocol", tostring(body.direct_dns_protocol))
+	end
+
+	local valid_remote_dns = { tcp = true, doh = true, udp = true, ["xray_dns"] = true }
+	if body.remote_dns_protocol and valid_remote_dns[tostring(body.remote_dns_protocol)] then
+		u:set("passwall2", gsec, "remote_dns_protocol", tostring(body.remote_dns_protocol))
+	end
+
+	if body.remote_dns and type(body.remote_dns) == "string" then
+		local rd = trim(body.remote_dns)
+		if rd ~= "" and not rd:find("[\r\n]") and #rd <= 253 then
+			u:set("passwall2", gsec, "remote_dns", rd)
+		end
+	end
+
+	local valid_log = { debug = true, info = true, warning = true, error = true, none = true }
+	if body.loglevel and valid_log[tostring(body.loglevel)] then
+		u:set("passwall2", gsec, "loglevel", tostring(body.loglevel))
+	end
+
+	local cur_node_id = u:get("passwall2", gsec, "node") or ""
+	local cur_node_info = get_node_info(u, cur_node_id)
+	if body.shunt_default_node and cur_node_info and cur_node_info.protocol == "_shunt" then
+		local sd = tostring(body.shunt_default_node)
+		if sd == "_direct" or sd == "_blackhole" or (is_safe_id(sd) and get_node_info(u, sd)) then
+			u:set("passwall2", cur_node_id, "default_node", sd)
+		end
+	end
+
+	u:commit("passwall2")
+	local enabled_now = u:get("passwall2", gsec, "enabled") or "0"
+	if enabled_now == "1" then
+		run_passwall2_service("restart")
+	else
+		run_passwall2_service("stop")
+	end
+	respond({ ok = true })
+end
+
+if action == "service" then
+	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
+	local body = read_body()
+	local op = tostring(body.op or "")
+	if op ~= "start" and op ~= "stop" and op ~= "restart" then
+		respond_err("无效的服务操作", "INVALID_INPUT")
+	end
+	local triggered = run_passwall2_service(op)
+	respond({ ok = true, triggered = triggered, op = op })
+end
+
+if action == "nodes" then
+	local gsec = get_global_section(u)
+	local active_node = u:get("passwall2", gsec, "node") or ""
+	local active_info = get_node_info(u, active_node)
+	local active_is_shunt = (active_info ~= nil and active_info.protocol == "_shunt")
+	local active_shunt_default = active_is_shunt and (active_info.default_node or "") or ""
+	local nodes, groups = list_nodes(u)
+	local subs = list_subscribes(u)
+	respond({
+		ok = true,
+		active_node = active_node,
+		active_is_shunt = active_is_shunt,
+		active_shunt_default = active_shunt_default,
+		groups = groups,
+		nodes = nodes,
+		subscribes = subs
+	})
+end
+
+if action == "node_switch" then
+	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
+	local body = read_body()
+	local id = tostring(body.id or "")
+	local target = tostring(body.target or "global")
+	if not is_safe_id(id) then
+		respond_err("无效的节点 ID", "INVALID_NODE")
+	end
+	local node_info = get_node_info(u, id)
+	if not node_info then
+		respond_err("节点不存在", "NOT_FOUND")
+	end
+
+	local gsec = get_global_section(u)
+	local cur_global = u:get("passwall2", gsec, "node") or ""
+	local cur_info = get_node_info(u, cur_global)
+
+	if target == "shunt_default" and cur_info and cur_info.protocol == "_shunt" then
+		u:set("passwall2", cur_global, "default_node", id)
+	else
+		u:set("passwall2", gsec, "node", id)
+	end
+	u:commit("passwall2")
+
+	local enabled_now = u:get("passwall2", gsec, "enabled") or "0"
+	local restarted = false
+	if enabled_now == "1" then
+		restarted = run_passwall2_service("restart")
+	end
+	respond({ ok = true, id = id, target = target, restarted = restarted })
+end
+
+if action == "tcping" then
+	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
+	local body = read_body()
+	local id = tostring(body.id or "")
+	if not is_safe_id(id) then
+		respond_err("无效的节点 ID", "INVALID_NODE")
+	end
+	local node_info = get_node_info(u, id)
+	if not node_info then
+		respond_err("节点不存在", "NOT_FOUND")
+	end
+	local addr = trim(node_info.address)
+	local port = trim(node_info.port)
+	if addr == "" or port == "" or not port:match("^%d+$") then
+		respond({ ok = true, id = id, latency = -1, method = "skip" })
+	end
+	local port_num = tonumber(port)
+	if not port_num or port_num < 1 or port_num > 65535 then
+		respond({ ok = true, id = id, latency = -1, method = "skip" })
+	end
+	local clean_addr = addr:gsub("^%[", ""):gsub("%]$", "")
+	if not is_safe_host(clean_addr) then
+		respond({ ok = true, id = id, latency = -1, method = "skip" })
+	end
+
+	if command_exists("tcping") then
+		local cmd = "tcping -q -c 1 -i 1 -t 2 -p " .. shell_quote(tostring(port_num)) .. " " .. shell_quote(clean_addr)
+		local out = exec_capture(cmd)
+		local ms = out:match("time=([0-9]+%.?[0-9]*)")
+		if ms then
+			respond({ ok = true, id = id, latency = math.floor(tonumber(ms) + 0.5), method = "tcping" })
+		else
+			respond({ ok = true, id = id, latency = -1, method = "tcping" })
+		end
+	end
+
+	local lat, m = tcping_via_nixio(clean_addr, port_num)
+	if lat ~= nil then
+		respond({ ok = true, id = id, latency = lat, method = m })
+	end
+	respond({ ok = true, id = id, latency = -1, method = "unavailable" })
+end
+
+if action == "subscribe_update" then
+	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
+	local body = read_body()
+	local section = tostring(body.section or "all")
+	if section ~= "all" then
+		if not is_safe_id(section) then
+			respond_err("无效的订阅 ID", "INVALID_INPUT")
+		end
+		local exists = false
+		local subs = list_subscribes(u)
+		for _, s in ipairs(subs) do
+			if s.id == section then exists = true; break end
+		end
+		if not exists then
+			respond_err("指定的订阅配置不存在", "NOT_FOUND")
+		end
+	end
+
+	if not exec_exit("test -f /usr/share/passwall2/subscribe.lua") then
+		respond_err("未找到 /usr/share/passwall2/subscribe.lua", "MISSING_PASSWALL2")
+	end
+
+	local cmd = "lua /usr/share/passwall2/subscribe.lua start " .. shell_quote(section) .. " manual >" .. shell_quote(SUB_LOG) .. " 2>&1 &"
+	os.execute(cmd)
+	respond({ ok = true, section = section })
+end
+
+if action == "subscribe_status" then
+	local running = subscribe_running()
+	local log_text = ""
+	if exec_exit("test -s " .. shell_quote(SUB_LOG)) then
+		log_text = exec_capture("tail -n 30 " .. shell_quote(SUB_LOG))
+	elseif exec_exit("test -s " .. shell_quote(PW2_LOG)) then
+		log_text = exec_capture("tail -n 30 " .. shell_quote(PW2_LOG))
+	end
+	respond({
+		ok = true,
+		running = running,
+		log = log_text
+	})
+end
+
+respond_err("未知操作: " .. action, "UNKNOWN_ACTION")
