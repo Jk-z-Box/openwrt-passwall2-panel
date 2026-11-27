@@ -43,16 +43,18 @@ tty_read() {
 tty_read_secret() {
 	local prompt="$1"
 	local val=""
-	printf '%s' "$prompt"
+	printf '%s' "$prompt" >&2
 	if [ -r /dev/tty ] && command -v stty >/dev/null 2>&1; then
 		stty -echo </dev/tty 2>/dev/null || true
 		IFS= read -r val </dev/tty || true
 		stty echo </dev/tty 2>/dev/null || true
-		printf '\n'
+		printf '\n' >&2
 	elif [ -r /dev/tty ]; then
 		IFS= read -r val </dev/tty || true
+		printf '\n' >&2
 	else
 		IFS= read -r val || true
+		printf '\n' >&2
 	fi
 	printf '%s' "$val"
 }

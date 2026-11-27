@@ -41,12 +41,12 @@ require_root() {
 read_secret() {
 	local prompt="$1"
 	local val=""
-	printf '%s' "$prompt"
+	printf '%s' "$prompt" >&2
 	if command -v stty >/dev/null 2>&1 && [ -t 0 ]; then
 		stty -echo 2>/dev/null || true
 		IFS= read -r val
 		stty echo 2>/dev/null || true
-		printf '\n'
+		printf '\n' >&2
 	else
 		IFS= read -r val
 	fi
