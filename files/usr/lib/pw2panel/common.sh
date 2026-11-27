@@ -180,12 +180,14 @@ pw2_set_password() {
 pw2_get_lan_dev() {
 	local dev=""
 	if [ -r /lib/functions/network.sh ]; then
-		(
+		dev="$(
 			. /lib/functions/network.sh
-			network_get_device dev lan >/dev/null 2>&1 && printf '%s' "$dev"
-		) 2>/dev/null || true
+			network_get_device d lan >/dev/null 2>&1 && printf '%s' "$d"
+		)" 2>/dev/null || true
 	fi
-	dev="$(uci -q get network.lan.device 2>/dev/null || true)"
+	if [ -z "$dev" ]; then
+		dev="$(uci -q get network.lan.device 2>/dev/null || true)"
+	fi
 	if [ -z "$dev" ]; then
 		dev="$(uci -q get network.lan.ifname 2>/dev/null || true)"
 		dev="${dev%% *}"
@@ -235,8 +237,9 @@ pw2_sync_dns() {
 	uci set "dhcp.pw2panel.ip=$target_ip"
 	uci commit dhcp
 	if [ -x /etc/init.d/dnsmasq ]; then
-		/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 	fi
+	killall -HUP dnsmasq_default >/dev/null 2>&1 || true
 }
 
 pw2_clean_dns() {
@@ -245,8 +248,9 @@ pw2_clean_dns() {
 		uci -q delete dhcp.pw2panel >/dev/null 2>&1 || true
 		uci commit dhcp
 		if [ -x /etc/init.d/dnsmasq ]; then
-			/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+			/etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 		fi
+		killall -HUP dnsmasq_default >/dev/null 2>&1 || true
 	fi
 }
 
