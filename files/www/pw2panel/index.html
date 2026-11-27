@@ -293,9 +293,7 @@ details.collapsible[open] summary { margin-bottom: 14px; }
             <div class="form-hint" id="status-sub-hint">正在读取 PassWall 2 状态...</div>
           </div>
           <div class="status-row">
-            <button class="btn btn-sm" type="button" id="svc-start">启动</button>
             <button class="btn btn-sm" type="button" id="svc-restart">重启</button>
-            <button class="btn btn-sm btn-danger" type="button" id="svc-stop">停止</button>
           </div>
         </div>
       </div>
@@ -663,16 +661,14 @@ details.collapsible[open] summary { margin-bottom: 14px; }
     }
   });
 
-  ['start', 'restart', 'stop'].forEach(function (op) {
-    $('svc-' + op).addEventListener('click', async function () {
-      try {
-        var data = await apiCall('service', 'POST', { op: op });
-        if (data.ok) {
-          showToast('已发送' + (op === 'start' ? '启动' : op === 'stop' ? '停止' : '重启') + '指令', 'ok');
-          setTimeout(loadStatus, 1000);
-        }
-      } catch (e) {}
-    });
+  $('svc-restart').addEventListener('click', async function () {
+    try {
+      var data = await apiCall('service', 'POST', { op: 'restart' });
+      if (data.ok) {
+        showToast('已发送重启指令', 'ok');
+        setTimeout(loadStatus, 1000);
+      }
+    } catch (e) {}
   });
 
   // Node List
