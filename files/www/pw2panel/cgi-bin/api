@@ -7,6 +7,7 @@ local COMMON_SH = os.getenv("PW2_COMMON_SH") or "/usr/lib/pw2panel/common.sh"
 local SESSION_DIR = os.getenv("PW2_SESSION_DIR") or "/tmp/pw2panel_sessions"
 local RATELIMIT_DIR = os.getenv("PW2_RATELIMIT_DIR") or "/tmp/pw2panel_ratelimit"
 local SUB_LOG = os.getenv("PW2_SUB_LOG") or "/tmp/pw2panel_sub.log"
+local SUB_OFFSET_FILE = os.getenv("PW2_SUB_OFFSET") or "/tmp/pw2panel_sub_offset"
 local PW2_LOG = "/tmp/log/passwall2.log"
 
 -- Pure Lua JSON fallback + luci.jsonc support
@@ -986,6 +987,10 @@ if action == "tcping" then
 	respond({ ok = true, id = id, latency = -1, method = "unavailable" })
 end
 
+local function subscribe_supports_all_manual()
+	return exec_exit("grep -Eq 'manual_sub|arg\\[2\\][[:space:]]*==[[:space:]]*\"all\"' /usr/share/passwall2/subscribe.lua")
+end
+
 if action == "subscribe_update" then
 	if method ~= "POST" then respond_err("Method not allowed", "METHOD") end
 	local body = read_body()
@@ -1008,18 +1013,58 @@ if action == "subscribe_update" then
 		respond_err("未找到 /usr/share/passwall2/subscribe.lua", "MISSING_PASSWALL2")
 	end
 
-	local cmd = "lua /usr/share/passwall2/subscribe.lua start " .. shell_quote(section) .. " manual >" .. shell_quote(SUB_LOG) .. " 2>&1 &"
+	-- Record current PassWall2 log line count so UI shows only logs from this run
+	local line_count = tonumber(trim(exec_capture("wc -l < " .. shell_quote(PW2_LOG)))) or 0
+	local f_off = io.open(SUB_OFFSET_FILE, "w")
+	if f_off then
+		f_off:write(tostring(line_count))
+		f_off:close()
+	end
+	local f_clr = io.open(SUB_LOG, "w")
+	if f_clr then f_clr:close() end
+
+	local cmd
+	if subscribe_supports_all_manual() then
+		cmd = "lua /usr/share/passwall2/subscribe.lua start " .. shell_quote(section) .. " manual >" .. shell_quote(SUB_LOG) .. " 2>&1 &"
+	else
+		if section == "all" then
+			cmd = "lua /usr/share/passwall2/subscribe.lua start >" .. shell_quote(SUB_LOG) .. " 2>&1 &"
+		else
+			cmd = "lua /usr/share/passwall2/subscribe.lua start " .. shell_quote(section) .. " >" .. shell_quote(SUB_LOG) .. " 2>&1 &"
+		end
+	end
 	os.execute(cmd)
 	respond({ ok = true, section = section })
 end
 
 if action == "subscribe_status" then
 	local running = subscribe_running()
-	local log_text = ""
+	local pw2_part = ""
+	if exec_exit("test -s " .. shell_quote(PW2_LOG)) then
+		local offset = 0
+		local f_off = io.open(SUB_OFFSET_FILE, "r")
+		if f_off then
+			offset = tonumber(trim(f_off:read("*a") or "0")) or 0
+			f_off:close()
+		end
+		local total = tonumber(trim(exec_capture("wc -l < " .. shell_quote(PW2_LOG)))) or 0
+		if offset > 0 and total >= offset then
+			pw2_part = exec_capture("sed -n '" .. tostring(offset + 1) .. ",$p' " .. shell_quote(PW2_LOG) .. " | tail -n 50")
+		else
+			pw2_part = exec_capture("tail -n 30 " .. shell_quote(PW2_LOG))
+		end
+	end
+	local sub_part = ""
 	if exec_exit("test -s " .. shell_quote(SUB_LOG)) then
-		log_text = exec_capture("tail -n 30 " .. shell_quote(SUB_LOG))
-	elseif exec_exit("test -s " .. shell_quote(PW2_LOG)) then
-		log_text = exec_capture("tail -n 30 " .. shell_quote(PW2_LOG))
+		sub_part = exec_capture("tail -n 30 " .. shell_quote(SUB_LOG))
+	end
+	local log_text = trim(pw2_part)
+	if trim(sub_part) ~= "" then
+		if log_text ~= "" then
+			log_text = log_text .. "\n" .. trim(sub_part)
+		else
+			log_text = trim(sub_part)
+		end
 	end
 	respond({
 		ok = true,
