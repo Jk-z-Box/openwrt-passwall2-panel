@@ -527,14 +527,14 @@ end
 -- PassWall2 helpers
 local function passwall2_running()
 	if exec_exit("test -x /bin/busybox") then
-		if exec_exit("/bin/busybox top -bn1 | grep -v 'grep' | grep 'passwall2/bin/' | grep -q '/acl_default\\.json'") then
+		if exec_exit("/bin/busybox top -bn1 | grep -v 'grep' | grep '/passwall2/bin/' | grep -Eq '/acl_default\\.json|/acl/default/global\\.json'") then
 			return true
 		end
 	end
-	if exec_exit("ps w | grep -v 'grep' | grep 'passwall2/bin/' | grep -q '/acl_default\\.json'") then
+	if exec_exit("ps w | grep -v 'grep' | grep '/passwall2/bin/' | grep -Eq '/acl_default\\.json|/acl/default/global\\.json'") then
 		return true
 	end
-	return exec_exit("ps | grep -v 'grep' | grep -q 'passwall2/bin/'")
+	return exec_exit("ps w | grep -v 'grep' | grep -Eq '/tmp/etc/passwall2/bin/(xray|sing-box|ss-|trojan|hysteria)'")
 end
 
 local function subscribe_running()

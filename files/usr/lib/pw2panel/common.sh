@@ -283,6 +283,11 @@ pw2_clean_firewall() {
 		done
 		iptables -t nat -F PW2PANEL >/dev/null 2>&1 || true
 		iptables -t nat -X PW2PANEL >/dev/null 2>&1 || true
+		while iptables -t nat -C OUTPUT -j PW2PANEL_OUT >/dev/null 2>&1; do
+			iptables -t nat -D OUTPUT -j PW2PANEL_OUT >/dev/null 2>&1 || break
+		done
+		iptables -t nat -F PW2PANEL_OUT >/dev/null 2>&1 || true
+		iptables -t nat -X PW2PANEL_OUT >/dev/null 2>&1 || true
 		while iptables -C INPUT -j PW2PANEL_IN >/dev/null 2>&1; do
 			iptables -D INPUT -j PW2PANEL_IN >/dev/null 2>&1 || break
 		done
@@ -318,6 +323,10 @@ table inet pw2panel {
 		type nat hook prerouting priority dstnat - 10; policy accept;
 		iifname "$lan_dev" ip daddr $alias_ip tcp dport 80 redirect to :$port
 	}
+	chain output {
+		type nat hook output priority -100; policy accept;
+		ip daddr $alias_ip tcp dport 80 redirect to :$port
+	}
 	chain input {
 		type filter hook input priority filter - 10; policy accept;
 		iifname "$lan_dev" tcp dport $port accept
@@ -328,6 +337,10 @@ EOF
 			iptables -t nat -N PW2PANEL >/dev/null 2>&1 || iptables -t nat -F PW2PANEL >/dev/null 2>&1
 			iptables -t nat -A PW2PANEL -i "$lan_dev" -d "$alias_ip" -p tcp --dport 80 -j REDIRECT --to-ports "$port" >/dev/null 2>&1 || true
 			iptables -t nat -I PREROUTING 1 -j PW2PANEL >/dev/null 2>&1 || true
+
+			iptables -t nat -N PW2PANEL_OUT >/dev/null 2>&1 || iptables -t nat -F PW2PANEL_OUT >/dev/null 2>&1
+			iptables -t nat -A PW2PANEL_OUT -d "$alias_ip" -p tcp --dport 80 -j REDIRECT --to-ports "$port" >/dev/null 2>&1 || true
+			iptables -t nat -I OUTPUT 1 -j PW2PANEL_OUT >/dev/null 2>&1 || true
 
 			iptables -N PW2PANEL_IN >/dev/null 2>&1 || iptables -F PW2PANEL_IN >/dev/null 2>&1
 			iptables -A PW2PANEL_IN -i "$lan_dev" -p tcp --dport "$port" -j ACCEPT >/dev/null 2>&1 || true
@@ -366,10 +379,11 @@ pw2_passwall2_installed() {
 
 pw2_passwall2_running() {
 	if [ -x /bin/busybox ]; then
-		/bin/busybox top -bn1 2>/dev/null | grep -v 'grep' | grep 'passwall2/bin/' | grep -q '/acl_default\.json' >/dev/null 2>&1 && return 0
+		/bin/busybox top -bn1 2>/dev/null | grep -v 'grep' | grep '/passwall2/bin/' | grep -Eq '/acl_default\.json|/acl/default/global\.json' >/dev/null 2>&1 && return 0
 	fi
-	ps w 2>/dev/null | grep -v 'grep' | grep 'passwall2/bin/' | grep -q '/acl_default\.json' >/dev/null 2>&1 && return 0
-	ps 2>/dev/null | grep -v 'grep' | grep -q 'passwall2/bin/' >/dev/null 2>&1 && return 0
+	ps w 2>/dev/null | grep -v 'grep' | grep '/passwall2/bin/' | grep -Eq '/acl_default\.json|/acl/default/global\.json' >/dev/null 2>&1 && return 0
+	ps w 2>/dev/null | grep -v 'grep' | grep -Eq '/tmp/etc/passwall2/bin/(xray|sing-box|ss-|trojan|hysteria)' >/dev/null 2>&1 && return 0
+	ps 2>/dev/null | grep -v 'grep' | grep -Eq '/tmp/etc/passwall2/bin/(xray|sing-box|ss-|trojan|hysteria)' >/dev/null 2>&1 && return 0
 	return 1
 }
 
