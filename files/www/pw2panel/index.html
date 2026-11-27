@@ -325,80 +325,8 @@ details.collapsible[open] summary { margin-bottom: 14px; }
         <div class="form-item hidden" id="cfg-shunt-wrap">
           <label class="form-label" for="cfg-shunt-default">分流默认节点</label>
           <select id="cfg-shunt-default" class="select"></select>
-          <span class="form-hint">当前主节点为分流节点 (_shunt)，未命中规则的流量将走此默认节点</span>
+          <span class="form-hint">当前主节点为分流节点，未命中规则的流量将走此默认节点</span>
         </div>
-
-        <div class="switch-row">
-          <div class="switch-info">
-            <span class="form-label">本机代理</span>
-            <span class="form-hint">路由器本机流量透明代理</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="cfg-localhost">
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="switch-row">
-          <div class="switch-info">
-            <span class="form-label">客户端代理</span>
-            <span class="form-hint">局域网内设备透明代理</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="cfg-client">
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="switch-row">
-          <div class="switch-info">
-            <span class="form-label">Socks 开关</span>
-            <span class="form-hint">启用 PassWall 2 Socks 节点监听</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="cfg-socks">
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <details class="collapsible">
-          <summary>DNS 与日志基础选项 <span>▾</span></summary>
-          <div class="form-grid">
-            <div class="form-item">
-              <label class="form-label" for="cfg-direct-dns">直连 DNS 协议</label>
-              <select id="cfg-direct-dns" class="select">
-                <option value="auto">auto</option>
-                <option value="dnsmasq">dnsmasq</option>
-                <option value="udp">udp</option>
-                <option value="tcp">tcp</option>
-                <option value="doh">doh</option>
-              </select>
-            </div>
-            <div class="form-item">
-              <label class="form-label" for="cfg-remote-dns-proto">远程 DNS 协议</label>
-              <select id="cfg-remote-dns-proto" class="select">
-                <option value="tcp">tcp</option>
-                <option value="doh">doh</option>
-                <option value="udp">udp</option>
-                <option value="xray_dns">xray_dns</option>
-              </select>
-            </div>
-            <div class="form-item">
-              <label class="form-label" for="cfg-remote-dns">远程 DNS 地址</label>
-              <input id="cfg-remote-dns" class="input" type="text" placeholder="1.1.1.1">
-            </div>
-            <div class="form-item">
-              <label class="form-label" for="cfg-loglevel">日志等级</label>
-              <select id="cfg-loglevel" class="select">
-                <option value="error">error</option>
-                <option value="warning">warning</option>
-                <option value="info">info</option>
-                <option value="debug">debug</option>
-                <option value="none">none</option>
-              </select>
-            </div>
-          </div>
-        </details>
 
         <div style="margin-top: 16px;">
           <button class="btn btn-primary btn-block" type="button" id="basic-save">保存并应用</button>
@@ -662,11 +590,11 @@ details.collapsible[open] summary { margin-bottom: 14px; }
     } else {
       var optDirect = document.createElement('option');
       optDirect.value = '_direct';
-      optDirect.textContent = '直连 (_direct)';
+      optDirect.textContent = '直连';
       sel.appendChild(optDirect);
       var optBlack = document.createElement('option');
       optBlack.value = '_blackhole';
-      optBlack.textContent = '黑洞 (_blackhole)';
+      optBlack.textContent = '黑洞';
       sel.appendChild(optBlack);
     }
     var grouped = {};
@@ -683,7 +611,7 @@ details.collapsible[open] summary { margin-bottom: 14px; }
       grouped[g].forEach(function (n) {
         var opt = document.createElement('option');
         opt.value = n.id;
-        opt.textContent = n.remarks + (n.protocol ? ' [' + n.protocol + ']' : '');
+        opt.textContent = n.remarks;
         og.appendChild(opt);
       });
       sel.appendChild(og);
@@ -703,13 +631,6 @@ details.collapsible[open] summary { margin-bottom: 14px; }
       if (!data.ok) return;
       var g = data.global || {};
       $('cfg-enabled').checked = g.enabled === '1';
-      $('cfg-localhost').checked = g.localhost_proxy === '1';
-      $('cfg-client').checked = g.client_proxy === '1';
-      $('cfg-socks').checked = g.socks_enabled === '1';
-      $('cfg-direct-dns').value = g.direct_dns_protocol || 'auto';
-      $('cfg-remote-dns-proto').value = g.remote_dns_protocol || 'tcp';
-      $('cfg-remote-dns').value = g.remote_dns || '1.1.1.1';
-      $('cfg-loglevel').value = g.loglevel || 'error';
 
       var nodes = data.nodes || [];
       populateNodeSelect($('cfg-node'), nodes, g.node || '', true, true);
@@ -728,14 +649,7 @@ details.collapsible[open] summary { margin-bottom: 14px; }
       var payload = {
         enabled: $('cfg-enabled').checked ? '1' : '0',
         node: $('cfg-node').value,
-        shunt_default_node: $('cfg-shunt-default').value,
-        localhost_proxy: $('cfg-localhost').checked ? '1' : '0',
-        client_proxy: $('cfg-client').checked ? '1' : '0',
-        socks_enabled: $('cfg-socks').checked ? '1' : '0',
-        direct_dns_protocol: $('cfg-direct-dns').value,
-        remote_dns_protocol: $('cfg-remote-dns-proto').value,
-        remote_dns: $('cfg-remote-dns').value.trim(),
-        loglevel: $('cfg-loglevel').value
+        shunt_default_node: $('cfg-shunt-default').value
       };
       var data = await apiCall('basic_set', 'POST', payload);
       if (data.ok) {
@@ -883,10 +797,8 @@ details.collapsible[open] summary { margin-bottom: 14px; }
 
       var meta = document.createElement('div');
       meta.className = 'node-meta';
-      var protoText = [n.type, n.protocol].filter(Boolean).join(' / ');
       var addrText = (n.address && n.port) ? (n.address + ':' + n.port) : (n.address || '');
       meta.innerHTML =
-        (protoText ? '<span class="badge badge-muted">' + escapeHtml(protoText) + '</span>' : '') +
         (addrText ? '<span>' + escapeHtml(addrText) + '</span>' : '') +
         '<span data-lat-id="' + escapeHtml(n.id) + '">' + latencyBadge(state.latencies[n.id]) + '</span>';
 
