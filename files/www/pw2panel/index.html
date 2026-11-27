@@ -337,7 +337,7 @@ details.collapsible[open] summary { margin-bottom: 14px; }
       <div class="card">
         <div class="toolbar">
           <div class="toolbar-group">
-            <input id="node-search" class="input" type="search" placeholder="搜索节点名称 / 地址 / 协议..." style="flex: 1; min-width: 170px;">
+            <input id="node-search" class="input" type="search" placeholder="搜索节点名称..." style="flex: 1; min-width: 170px;">
             <button class="btn btn-sm" type="button" id="node-sort-btn">延迟排序: 关</button>
           </div>
           <div class="toolbar-group" style="flex: 0 0 auto;">
@@ -742,7 +742,7 @@ details.collapsible[open] summary { margin-bottom: 14px; }
     var list = state.nodes.filter(function (n) {
       if (state.selectedGroup !== '全部' && n.group !== state.selectedGroup) return false;
       if (q) {
-        var hay = (n.remarks + ' ' + n.address + ' ' + n.protocol + ' ' + n.type + ' ' + n.group).toLowerCase();
+        var hay = (n.remarks + ' ' + n.group).toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -791,15 +791,13 @@ details.collapsible[open] summary { margin-bottom: 14px; }
         title.appendChild(b2);
       }
 
-      var meta = document.createElement('div');
-      meta.className = 'node-meta';
-      var addrText = (n.address && n.port) ? (n.address + ':' + n.port) : (n.address || '');
-      meta.innerHTML =
-        (addrText ? '<span>' + escapeHtml(addrText) + '</span>' : '') +
-        '<span data-lat-id="' + escapeHtml(n.id) + '">' + latencyBadge(state.latencies[n.id]) + '</span>';
-
       info.appendChild(title);
-      info.appendChild(meta);
+      if (!n.is_special && n.address && n.port) {
+        var meta = document.createElement('div');
+        meta.className = 'node-meta';
+        meta.innerHTML = '<span data-lat-id="' + escapeHtml(n.id) + '">' + latencyBadge(state.latencies[n.id]) + '</span>';
+        info.appendChild(meta);
+      }
 
       var actions = document.createElement('div');
       actions.className = 'node-actions';
